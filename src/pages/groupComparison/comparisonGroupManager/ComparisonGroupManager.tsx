@@ -17,6 +17,7 @@ import {
 import styles, { sharedGroup } from '../styles.module.scss';
 import { DefaultTooltip, remoteData } from 'cbioportal-frontend-commons';
 import {
+    filterGroupsByName,
     getGroupParameters,
     getSelectedGroups,
 } from './ComparisonGroupManagerUtils';
@@ -32,7 +33,6 @@ import { serializeEvent } from 'shared/lib/tracking';
 import { openSocialAuthWindow } from 'shared/lib/openSocialAuthWindow';
 import classnames from 'classnames';
 import { getReservedGroupColor } from 'shared/lib/Colors';
-import { matchesSearchPattern } from 'shared/lib/SearchUtils';
 
 export interface IComparisonGroupManagerProps {
     store: StudyViewPageStore;
@@ -72,12 +72,9 @@ export default class ComparisonGroupManager extends React.Component<
         await: () => [this.props.store.comparisonGroups],
         invoke: () =>
             Promise.resolve(
-                // TODO: fuzzy string search?
-                _.sortBy(
-                    this.props.store.comparisonGroups.result!.filter(group =>
-                        matchesSearchPattern(group.name, this.groupNameFilter)
-                    ),
-                    group => group.name.toLowerCase()
+                filterGroupsByName(
+                    this.props.store.comparisonGroups.result!,
+                    this.groupNameFilter
                 )
             ),
     });
