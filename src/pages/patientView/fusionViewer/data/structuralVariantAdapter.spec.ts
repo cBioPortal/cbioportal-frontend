@@ -3,6 +3,7 @@ import { StructuralVariant } from 'cbioportal-ts-api-client';
 import {
     convertStructuralVariantToFusionEvent,
     convertStructuralVariantsToFusionEvents,
+    isDrawableSv,
 } from './structuralVariantAdapter';
 
 /**
@@ -491,5 +492,54 @@ describe('structuralVariantAdapter', () => {
                 convertStructuralVariantToFusionEvent(sv).isRnaDerived
             );
         });
+    });
+});
+
+describe('isDrawableSv', () => {
+    it('accepts a two-gene row with both breakpoints', () => {
+        assert.isTrue(isDrawableSv(makeSV({})));
+    });
+
+    it('accepts a single-gene row with a site1 breakpoint', () => {
+        assert.isTrue(
+            isDrawableSv(
+                makeSV({
+                    site2HugoSymbol: 'NA',
+                    site2Chromosome: 'NA',
+                    site2Position: -1,
+                })
+            )
+        );
+    });
+
+    it('rejects a missing site1 gene', () => {
+        assert.isFalse(isDrawableSv(makeSV({ site1HugoSymbol: '' })));
+        assert.isFalse(isDrawableSv(makeSV({ site1HugoSymbol: 'NA' })));
+        assert.isFalse(
+            isDrawableSv(
+                makeSV({ site1HugoSymbol: (undefined as any) as string })
+            )
+        );
+    });
+
+    it('rejects a missing site1 position or chromosome', () => {
+        assert.isFalse(isDrawableSv(makeSV({ site1Position: -1 })));
+        assert.isFalse(
+            isDrawableSv(
+                makeSV({ site1Position: (undefined as any) as number })
+            )
+        );
+        assert.isFalse(isDrawableSv(makeSV({ site1Chromosome: 'NA' })));
+    });
+
+    it('rejects a second gene without its breakpoint', () => {
+        assert.isFalse(isDrawableSv(makeSV({ site2Position: -1 })));
+        assert.isFalse(isDrawableSv(makeSV({ site2Chromosome: '' })));
+    });
+
+    it('rejects a gene-pair-only row (no positions at all)', () => {
+        assert.isFalse(
+            isDrawableSv(makeSV({ site1Position: -1, site2Position: -1 }))
+        );
     });
 });

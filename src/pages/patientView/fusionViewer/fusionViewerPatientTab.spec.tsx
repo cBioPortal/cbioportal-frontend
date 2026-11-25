@@ -18,7 +18,20 @@ jest.mock('./FusionViewerTab', () => ({
 }));
 
 const FUSION_TAB = 'fusionViewer';
-const SV = ({ hugoGeneSymbol: 'GENE_A' } as unknown) as StructuralVariant;
+const SV = ({
+    site1HugoSymbol: 'GENE_A',
+    site1Chromosome: '1',
+    site1Position: 5000,
+    site2HugoSymbol: 'GENE_B',
+    site2Chromosome: '2',
+    site2Position: 8000,
+} as unknown) as StructuralVariant;
+// Gene pair only, as in studies that report no breakpoints.
+const SV_NO_BREAKPOINT = ({
+    ...SV,
+    site1Position: -1,
+    site2Position: -1,
+} as unknown) as StructuralVariant;
 
 const pending: FusionViewerSvData = {
     isPending: true,
@@ -67,6 +80,18 @@ function contentText(w: ReactWrapper<any, any>): string {
 describe('buildFusionViewerTab', () => {
     it('hides the tab when not routed to it and the patient has no SVs', async () => {
         const w = mount(page(complete([]), 'summary'));
+        await settle(w);
+        assert.deepEqual(navText(w), ['Summary']);
+    });
+
+    it('shows the tab when the patient has a drawable SV', async () => {
+        const w = mount(page(complete([SV_NO_BREAKPOINT, SV]), 'summary'));
+        await settle(w);
+        assert.deepEqual(navText(w), ['Summary', 'SV Viewer Beta!']);
+    });
+
+    it('hides the tab when none of the patient SVs can be drawn', async () => {
+        const w = mount(page(complete([SV_NO_BREAKPOINT]), 'summary'));
         await settle(w);
         assert.deepEqual(navText(w), ['Summary']);
     });

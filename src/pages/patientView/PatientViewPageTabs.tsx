@@ -23,10 +23,6 @@ import _ from 'lodash';
 import MutationalSignaturesContainer from 'pages/patientView/mutationalSignatures/MutationalSignaturesContainer';
 import MrnaTabContent from 'pages/patientView/mrna/MrnaTabContent';
 import { FeatureFlagEnum } from 'shared/featureFlags';
-import {
-    isFusionViewerDeepLink,
-    isFusionViewerEnabled,
-} from './fusionViewer/data/fusionViewerStudies';
 import { buildCustomTabs } from 'shared/lib/customTabs/customTabHelpers';
 import * as React from 'react';
 import SampleManager from 'pages/patientView/SampleManager';
@@ -821,21 +817,8 @@ export function tabs(
         /* @ts-ignore */
         tabs.push(...pageComponent.resourceTabs.component);
 
-    if (
-        isFusionViewerEnabled(
-            (pageComponent.patientViewPageStore.studies.result || []).map(
-                s => s.studyId
-            ),
-            getServerConfig().fusion_viewer_study_ids,
-            pageComponent.props.appStore.featureFlagStore.has(
-                FeatureFlagEnum.FUSION_VIEWER
-            ) ||
-                isFusionViewerDeepLink(
-                    urlWrapper.activeTabId,
-                    urlWrapper.query.fusionId
-                )
-        )
-    ) {
+    // Shown whenever the patient has a drawable SV (see buildFusionViewerTab).
+    if ((pageComponent.patientViewPageStore.studies.result || []).length > 0) {
         tabs.push(
             buildFusionViewerTab(
                 PatientViewPageTabs.FusionViewer,

@@ -213,6 +213,23 @@ export function convertStructuralVariantToFusionEvent(
 }
 
 /**
+ * True when the viewer can draw the row as a fusion: site1 has a gene,
+ * chromosome and position, and so does site2 when it names a second gene.
+ * Without positions there is no breakpoint, so no kept/lost exons and no
+ * product; studies that report only the gene pair fail this on every row.
+ */
+export function isDrawableSv(sv: StructuralVariant): boolean {
+    const siteComplete = (chromosome?: string, position?: number) =>
+        !!safeString(chromosome) && safePosition(position) !== undefined;
+    if (!safeString(sv.site1HugoSymbol)) return false;
+    if (!siteComplete(sv.site1Chromosome, sv.site1Position)) return false;
+    return (
+        !hasValidSite2Gene(sv) ||
+        siteComplete(sv.site2Chromosome, sv.site2Position)
+    );
+}
+
+/**
  * Convert an array of cBioPortal StructuralVariant objects into FusionEvent[],
  * filtering out entries that lack a valid site1 gene symbol.
  */

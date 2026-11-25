@@ -4,6 +4,7 @@ import { MSKTab } from 'shared/components/MSKTabs/MSKTabs';
 import LoadingIndicator from 'shared/components/loadingIndicator/LoadingIndicator';
 import { FusionViewerTab } from './FusionViewerTab';
 import { hasRnaFusion, patientSvTabLabel } from './data/svTabLabels';
+import { isDrawableSv } from './data/structuralVariantAdapter';
 
 export interface FusionViewerSvData {
     isPending: boolean;
@@ -12,9 +13,10 @@ export interface FusionViewerSvData {
 }
 
 /**
- * The tab is hidden when the patient has no SVs, unless it is the active
- * route: then it stays mounted and shows a loading, error or empty state,
- * so a deep link or a patient switch never lands on a blank page.
+ * The tab is hidden when none of the patient's SVs can be drawn (see
+ * isDrawableSv), unless it is the active route: then it stays mounted and
+ * shows a loading, error or empty state, so a deep link or a patient switch
+ * never lands on a blank page.
  */
 export function buildFusionViewerTab(
     tabId: string,
@@ -26,7 +28,7 @@ export function buildFusionViewerTab(
 ) {
     const svs = svData.result || [];
     const hide =
-        activeTabId !== tabId && (svData.isPending || svs.length === 0);
+        activeTabId !== tabId && (svData.isPending || !svs.some(isDrawableSv));
 
     let content: JSX.Element;
     if (svData.isPending) {
