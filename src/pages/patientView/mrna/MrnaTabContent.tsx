@@ -14,8 +14,11 @@ import {
 import {
     axisTickLabelStyles,
     CBIOPORTAL_VICTORY_THEME,
+    computeLogFloor,
     DefaultTooltip,
+    formatValueTick,
     getTextWidth,
+    logValueTicks,
     placeArrowBottomLeft,
 } from 'cbioportal-frontend-commons';
 import {
@@ -53,11 +56,6 @@ import {
     getGeneGroupLabelMeta,
 } from 'pages/patientView/mrna/mrnaTabGeneGroups';
 import styles from 'pages/patientView/mrna/styles.module.scss';
-import {
-    computeLogFloor,
-    formatValueTick,
-    logValueTicks,
-} from 'pages/patientView/mrna/mrnaAxisUtils';
 
 // One row of the expression table: a gene and its per-sample expression values.
 type ExpressionTableRow = {
