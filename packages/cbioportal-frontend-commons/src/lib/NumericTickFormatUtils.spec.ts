@@ -40,6 +40,22 @@ describe('NumericTickFormatUtils', () => {
             );
         });
 
+        it('keeps every decimal needed to label ticks exactly', () => {
+            const ticks = [1, 1.25, 1.5, 1.75, 2];
+            assert.deepEqual(
+                ticks.map((t, i) => formatValueTick(t, i, ticks)),
+                ['1', '1.25', '1.5', '1.75', '2']
+            );
+        });
+
+        it('labels small log ticks without rounding them to 0', () => {
+            const ticks = [1e-8, 1e-4, 0.01, 1, 100, 1e4];
+            assert.deepEqual(
+                ticks.map((t, i) => formatValueTick(t, i, ticks)),
+                ['10⁻⁸', '10⁻⁴', '0.01', '1', '100', '10k']
+            );
+        });
+
         it('uses exponent notation for tiny values', () => {
             assert.equal(formatValueTick(1e-6), '10⁻⁶');
             assert.equal(formatValueTick(1e-12), '10⁻¹²');
