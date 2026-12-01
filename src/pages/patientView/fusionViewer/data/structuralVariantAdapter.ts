@@ -65,10 +65,10 @@ function safePosition(value: number | null | undefined): number | undefined {
  * changes; everything downstream reads FusionEvent.isRnaDerived.
  */
 export function isRnaDerivedFusion(sv: StructuralVariant): boolean {
-    const truthy = (v: string): boolean => {
-        const s = v.trim().toLowerCase();
-        return s !== '' && s !== 'no' && s !== 'false' && s !== '0';
-    };
+    // "unk"/"unknown" (MSK DNA panels) mean the support is unknown, not present.
+    const NOT_SUPPORT = ['', 'no', 'false', '0', 'unk', 'unknown'];
+    const truthy = (v: string): boolean =>
+        NOT_SUPPORT.indexOf(v.trim().toLowerCase()) === -1;
 
     const rna = truthy(safeString(sv.rnaSupport));
     const dna = truthy(safeString(sv.dnaSupport));

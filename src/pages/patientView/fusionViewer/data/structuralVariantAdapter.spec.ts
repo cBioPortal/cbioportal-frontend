@@ -425,6 +425,43 @@ describe('structuralVariantAdapter', () => {
             );
         });
 
+        it('rnaSupport unk/unknown is missing, not RNA support', () => {
+            // MSK DNA panels write "unk" here; counting it as support turned
+            // DNA calls into RNA fusions that trust site1 as 5'.
+            for (const unk of ['unk', 'unknown', 'Unknown', ' UNK ']) {
+                const withDna = makeSV({
+                    variantClass: 'INVERSION',
+                    rnaSupport: unk,
+                    dnaSupport: 'yes',
+                });
+                assert.isFalse(
+                    convertStructuralVariantToFusionEvent(withDna).isRnaDerived,
+                    `rnaSupport=${unk}, dnaSupport=yes`
+                );
+                const alone = makeSV({
+                    variantClass: 'DELETION',
+                    rnaSupport: unk,
+                    dnaSupport: unk,
+                    molecularProfileId: 'study_structural_variants',
+                });
+                assert.isFalse(
+                    convertStructuralVariantToFusionEvent(alone).isRnaDerived,
+                    `rnaSupport=dnaSupport=${unk}`
+                );
+            }
+        });
+
+        it('rnaSupport unk still lets an explicit Fusion class decide', () => {
+            const sv = makeSV({
+                variantClass: 'Fusion',
+                rnaSupport: 'unk',
+                dnaSupport: 'unk',
+            });
+            assert.isTrue(
+                convertStructuralVariantToFusionEvent(sv).isRnaDerived
+            );
+        });
+
         it('rnaSupport wins when both are present', () => {
             const sv = makeSV({ rnaSupport: 'yes', dnaSupport: 'yes' });
             assert.isTrue(
