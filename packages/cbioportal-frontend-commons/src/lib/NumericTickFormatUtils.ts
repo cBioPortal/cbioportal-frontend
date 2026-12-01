@@ -30,7 +30,14 @@ function compact(
     return `${Number((n / divisor).toFixed(decimals))}${suffix}`;
 }
 
-function formatTickWithPrecision(t: number, decimals: number): string {
+// k/M labels get `decimals` decimals, values in [0.01, 1000) get up to
+// `decimals + extraDecimals`, and smaller values `decimals + 2` significant
+// digits.
+function formatTickWithPrecision(
+    t: number,
+    decimals: number,
+    extraDecimals: number
+): string {
     const abs = Math.abs(t);
     if (abs >= 1e6) {
         return compact(t, 1e6, 'M', decimals);
@@ -38,13 +45,8 @@ function formatTickWithPrecision(t: number, decimals: number): string {
     if (abs >= 1e3) {
         return compact(t, 1e3, 'k', decimals);
     }
-    if (abs >= 1) {
-        return t.toLocaleString('en-US', {
-            maximumFractionDigits: decimals + 2,
-        });
-    }
     if (t === 0 || abs >= 0.01) {
-        return `${t}`;
+        return `${Number(t.toFixed(decimals + extraDecimals))}`;
     }
     const exp = Math.floor(Math.log10(abs));
     const mantissa = Number((t / Math.pow(10, exp)).toPrecision(decimals + 2));
@@ -56,22 +58,35 @@ function formatTickWithPrecision(t: number, decimals: number): string {
 // Most decimals a k/M tick label will use to tell ticks apart.
 const MAX_TICK_DECIMALS = 6;
 
+export interface ValueTickFormatOptions {
+    // Round labels to the fewest decimals that keep the ticks distinct, even
+    // when that rounds a tick value (26.01, 95.77, 165.53 → 26, 96, 166).
+    // Without it, values below 1000 keep up to 3 decimals.
+    roundToDistinct?: boolean;
+}
+
 // Short value-axis tick label: 1.5k, 2M, 0.05, 10⁻⁶, 2×10⁻⁴. Matches Victory's
 // tickFormat(tick, index, ticks) signature: when all ticks are given, uses the
 // fewest decimals that keep every label distinct (e.g. 1M, 1.005M, 1.01M).
 export function formatValueTick(
     t: number,
     _index?: number,
-    ticks?: number[]
+    ticks?: number[],
+    options: ValueTickFormatOptions = {}
 ): string {
+    const [minDecimals, extraDecimals] = options.roundToDistinct
+        ? [0, 0]
+        : [1, 2];
     if (ticks && ticks.length > 1) {
-        for (let d = 1; d < MAX_TICK_DECIMALS; d++) {
-            const labels = ticks.map(x => formatTickWithPrecision(x, d));
+        for (let d = minDecimals; d < MAX_TICK_DECIMALS; d++) {
+            const labels = ticks.map(x =>
+                formatTickWithPrecision(x, d, extraDecimals)
+            );
             if (new Set(labels).size === labels.length) {
-                return formatTickWithPrecision(t, d);
+                return formatTickWithPrecision(t, d, extraDecimals);
             }
         }
-        return formatTickWithPrecision(t, MAX_TICK_DECIMALS);
+        return formatTickWithPrecision(t, MAX_TICK_DECIMALS, extraDecimals);
     }
-    return formatTickWithPrecision(t, 1);
+    return formatTickWithPrecision(t, minDecimals, extraDecimals);
 }

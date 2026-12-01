@@ -56,6 +56,34 @@ describe('NumericTickFormatUtils', () => {
             );
         });
 
+        it('caps the decimals of values below 1', () => {
+            const ticks = [0, 0.41421356237, 1, 1.82842712475, 3];
+            assert.deepEqual(
+                ticks.map((t, i) => formatValueTick(t, i, ticks)),
+                ['0', '0.414', '1', '1.828', '3']
+            );
+            assert.equal(formatValueTick(0.123456), '0.123');
+        });
+
+        it('rounds to the fewest distinct decimals when asked', () => {
+            const label = (ticks: number[]) =>
+                ticks.map((t, i) =>
+                    formatValueTick(t, i, ticks, { roundToDistinct: true })
+                );
+            assert.deepEqual(label([26.01, 95.77, 165.53]), [
+                '26',
+                '96',
+                '166',
+            ]);
+            assert.deepEqual(label([28.6, 28.85, 29.1]), [
+                '28.6',
+                '28.9',
+                '29.1',
+            ]);
+            assert.deepEqual(label([0.1, 0.175, 0.25]), ['0.1', '0.2', '0.3']);
+            assert.deepEqual(label([1e6, 1.5e6, 2e6]), ['1M', '1.5M', '2M']);
+        });
+
         it('uses exponent notation for tiny values', () => {
             assert.equal(formatValueTick(1e-6), '10⁻⁶');
             assert.equal(formatValueTick(1e-12), '10⁻¹²');
