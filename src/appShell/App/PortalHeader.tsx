@@ -11,6 +11,7 @@ import {
 } from '../../shared/api/urls';
 import SocialAuthButton from '../../shared/components/SocialAuthButton';
 import { Dropdown } from 'react-bootstrap';
+import { isWebdriver } from 'cbioportal-frontend-commons';
 import { DataAccessTokensDropdown } from '../../shared/components/dataAccessTokens/DataAccessTokensDropdown';
 import { getLoadConfig, getServerConfig } from 'config/config';
 import FontAwesome from 'react-fontawesome';
@@ -38,6 +39,11 @@ export default class PortalHeader extends React.Component<
     private expandedWidth = 0;
 
     componentDidMount() {
+        // Under webdriver the header keeps its full menu and is never
+        // measured, so the layout stays fixed while e2e tests load pages.
+        if (isWebdriver()) {
+            return;
+        }
         const header = this.headerRef.current;
         if (header && typeof ResizeObserver !== 'undefined') {
             // Rendered before the browser paints, so an overflowing header
@@ -65,7 +71,7 @@ export default class PortalHeader extends React.Component<
     // so the header never widens the page.
     private fitMenu = () => {
         const header = this.headerRef.current;
-        if (!header) {
+        if (!header || isWebdriver()) {
             return;
         }
         if (!this.state.navCollapsed) {
