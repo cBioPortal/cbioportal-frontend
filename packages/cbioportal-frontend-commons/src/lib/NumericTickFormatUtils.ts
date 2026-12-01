@@ -67,7 +67,8 @@ export interface ValueTickFormatOptions {
 
 // Short value-axis tick label: 1.5k, 2M, 0.05, 10⁻⁶, 2×10⁻⁴. Matches Victory's
 // tickFormat(tick, index, ticks) signature: when all ticks are given, uses the
-// fewest decimals that keep every label distinct (e.g. 1M, 1.005M, 1.01M).
+// fewest decimals that keep every label distinct (e.g. 1M, 1.005M, 1.01M) and
+// don't round a nonzero tick to 0.
 export function formatValueTick(
     t: number,
     _index?: number,
@@ -77,16 +78,17 @@ export function formatValueTick(
     const [minDecimals, extraDecimals] = options.roundToDistinct
         ? [0, 0]
         : [1, 2];
-    if (ticks && ticks.length > 1) {
-        for (let d = minDecimals; d < MAX_TICK_DECIMALS; d++) {
-            const labels = ticks.map(x =>
-                formatTickWithPrecision(x, d, extraDecimals)
-            );
-            if (new Set(labels).size === labels.length) {
-                return formatTickWithPrecision(t, d, extraDecimals);
-            }
+    const allTicks = ticks && ticks.length > 1 ? ticks : [t];
+    for (let d = minDecimals; d < MAX_TICK_DECIMALS; d++) {
+        const labels = allTicks.map(x =>
+            formatTickWithPrecision(x, d, extraDecimals)
+        );
+        const roundsToZero = allTicks.some(
+            (x, i) => x !== 0 && labels[i] === '0'
+        );
+        if (!roundsToZero && new Set(labels).size === labels.length) {
+            return formatTickWithPrecision(t, d, extraDecimals);
         }
-        return formatTickWithPrecision(t, MAX_TICK_DECIMALS, extraDecimals);
     }
-    return formatTickWithPrecision(t, minDecimals, extraDecimals);
+    return formatTickWithPrecision(t, MAX_TICK_DECIMALS, extraDecimals);
 }

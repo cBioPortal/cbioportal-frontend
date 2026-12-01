@@ -84,6 +84,26 @@ describe('NumericTickFormatUtils', () => {
             assert.deepEqual(label([1e6, 1.5e6, 2e6]), ['1M', '1.5M', '2M']);
         });
 
+        it('never rounds a nonzero tick to 0', () => {
+            const ticks = [0.001, 0.0055, 0.01];
+            assert.deepEqual(
+                ticks.map((t, i) =>
+                    formatValueTick(t, i, ticks, { roundToDistinct: true })
+                ),
+                ['10⁻³', '5.5×10⁻³', '0.01']
+            );
+            assert.equal(
+                formatValueTick(0.3, 0, undefined, { roundToDistinct: true }),
+                '0.3'
+            );
+            assert.deepEqual(
+                [0, 0.3, 0.6].map((t, i, all) =>
+                    formatValueTick(t, i, all, { roundToDistinct: true })
+                ),
+                ['0', '0.3', '0.6']
+            );
+        });
+
         it('uses exponent notation for tiny values', () => {
             assert.equal(formatValueTick(1e-6), '10⁻⁶');
             assert.equal(formatValueTick(1e-12), '10⁻¹²');
