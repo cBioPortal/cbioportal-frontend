@@ -270,7 +270,7 @@ export function getServableSlideIdsForPathologyFilterReadOnly(
         ) {
             return false;
         }
-        if (filter.partKey && slide.part_key !== filter.partKey) {
+        if (filter.partKey && !slideKeysMatch(slide.part_key, filter.partKey)) {
             return false;
         }
         return true;

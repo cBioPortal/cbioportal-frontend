@@ -229,6 +229,36 @@ describe('wsiSlideUtils read-only slide derivation', () => {
         ).toEqual(new Set(['source-slide']));
     });
 
+    it.each([
+        ['part:0224c7f94ba8', 'part:WSI-0224-c7f9-4ba8-f4a6'],
+        ['part:WSI-0224-c7f9-4ba8-f4a6', 'part:0224c7f94ba8'],
+    ])('matches part key %p against slides keyed %p', (linkKey, partKey) => {
+        const hierarchy: PatientHierarchy = {
+            patient_id: 'P-1',
+            samples: [
+                makeSample('S-1', [
+                    makeSlide({
+                        slide_key: 'slide-1',
+                        sample_id: 'S-1',
+                        part_key: partKey,
+                    }),
+                    makeSlide({
+                        slide_key: 'slide-2',
+                        sample_id: 'S-1',
+                        part_key: 'part:WSI-0224-c7f9-4ba9-f4a6',
+                    }),
+                ]),
+            ],
+        };
+
+        expect(
+            getServableSlideIdsForPathologyFilterReadOnly(hierarchy, {
+                sampleId: 'S-1',
+                partKey: linkKey,
+            })
+        ).toEqual(new Set(['slide-1']));
+    });
+
     it('matches a non-portal source sample to the unmatched group by part key', () => {
         const unmatched = (slideKey: string, partKey: string) =>
             makeSlide({
