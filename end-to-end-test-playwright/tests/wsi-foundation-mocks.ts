@@ -5,6 +5,12 @@ export const PATIENT_ID = 'wsi-foundation-smoke-patient';
 /** Opaque 12-hex slide keys, as the backend publishes them. */
 export const SLIDE_KEY = '0123456789ab';
 export const SECOND_SLIDE_KEY = 'fedcba987654';
+/**
+ * The same slides' keys in the `WSI-` form: each one's first 12 hex chars are
+ * the 12-hex key above.
+ */
+export const WSI_SLIDE_KEY = 'WSI-0123-4567-89ab-cdef';
+export const WSI_SECOND_SLIDE_KEY = 'WSI-fedc-ba98-7654-3210';
 export const SAMPLE_ID = 'wsi-foundation-smoke-sample';
 /** A sample attribute value the sidebar's Clinical section shows. */
 export const CLINICAL_CANCER_TYPE = 'Lung Adenocarcinoma';
@@ -23,6 +29,8 @@ export interface TileServerRequest {
 export interface FoundationMockOptions {
     /** Adds a second servable slide. */
     includeSecondSlide?: boolean;
+    /** Publishes the slides under their `WSI-` keys instead of 12-hex keys. */
+    wsiSlideKeys?: boolean;
     /**
      * Collects every request to the retired slide access endpoint
      * (`/api/resources/{study}/{resource}/access`); there should be none.
@@ -95,10 +103,22 @@ function makeSlideRow(slideKey: string, stainName: string, stainGroup: string) {
     };
 }
 
-function makeSlideRows(includeSecondSlide: boolean) {
-    const rows = [makeSlideRow(SLIDE_KEY, 'H&E initial', 'H&E (Initial)')];
+function makeSlideRows(includeSecondSlide: boolean, wsiSlideKeys: boolean) {
+    const rows = [
+        makeSlideRow(
+            wsiSlideKeys ? WSI_SLIDE_KEY : SLIDE_KEY,
+            'H&E initial',
+            'H&E (Initial)'
+        ),
+    ];
     if (includeSecondSlide) {
-        rows.push(makeSlideRow(SECOND_SLIDE_KEY, 'H&E recut', 'H&E (Recut)'));
+        rows.push(
+            makeSlideRow(
+                wsiSlideKeys ? WSI_SECOND_SLIDE_KEY : SECOND_SLIDE_KEY,
+                'H&E recut',
+                'H&E (Recut)'
+            )
+        );
     }
     return rows;
 }
@@ -170,7 +190,10 @@ export async function installFoundationMocks(
     options: FoundationMockOptions = {}
 ): Promise<string[]> {
     const enrichmentRequests: string[] = [];
-    const slideRows = makeSlideRows(!!options.includeSecondSlide);
+    const slideRows = makeSlideRows(
+        !!options.includeSecondSlide,
+        !!options.wsiSlideKeys
+    );
     await page.addInitScript(() => {
         window.localStorage.setItem(
             'frontendConfig',

@@ -21,6 +21,7 @@ import {
     sampleHasServableSlide,
 } from './wsiSlideUtils';
 import { chooseInitialServableSlide } from './wsiInitialSlideUtils';
+import { findBySlideKey } from './wsiSlideId';
 import { MetaRow, WsiMetaSidebar } from './wsiMetaSidebar';
 import { buildPathRows, buildWsiRows } from './wsiMetaUtils';
 import { hashUrlState } from './wsiViewStateUtils';
@@ -422,11 +423,14 @@ export default class WSIViewer extends React.Component<WsiViewerProps, {}> {
         if (!hashState || !this.viewerState.hierarchy) return;
 
         const preferredSlideKeys = this.preferredSlideKeys;
-        const matching = this.servableSlides.find(
-            entry =>
-                entry.slide.slide_key === hashState.slideId &&
-                (!preferredSlideKeys ||
-                    preferredSlideKeys.has(entry.slide.slide_key))
+        const matching = findBySlideKey(
+            this.servableSlides.filter(
+                entry =>
+                    !preferredSlideKeys ||
+                    preferredSlideKeys.has(entry.slide.slide_key)
+            ),
+            hashState.slideId,
+            entry => entry.slide.slide_key
         );
         if (!matching) return;
 
@@ -785,8 +789,10 @@ export default class WSIViewer extends React.Component<WsiViewerProps, {}> {
         return (
             !!requestedSlideKey &&
             !!this.viewerState.hierarchy &&
-            !this.servableSlides.some(
-                entry => entry.slide.slide_key === requestedSlideKey
+            !findBySlideKey(
+                this.servableSlides,
+                requestedSlideKey,
+                entry => entry.slide.slide_key
             )
         );
     }
