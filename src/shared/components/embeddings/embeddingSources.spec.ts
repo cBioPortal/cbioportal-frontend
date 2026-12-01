@@ -65,26 +65,26 @@ describe('embeddingSources', () => {
             }),
             'MSK-TARGET has a map'
         );
-        assert.isFalse(
+        assert.isTrue(
             hasEmbeddingForStudies({
                 studyIds: [MSKTARGET_STUDY_ID],
                 hasFeatureFlag: false,
             }),
-            'and asks for the feature flag, as every map does for now'
+            'without the feature flag'
         );
         assert.isFalse(
             hasEmbeddingForStudies({
                 studyIds: ['msk_impact_50k_2026'],
                 hasFeatureFlag: false,
             }),
-            'as does the Mosaic map'
+            'the Mosaic map asks for the feature flag'
         );
         assert.deepEqual(requested, []);
     });
 
-    it('fetches nothing for a covered study without the feature flag', () => {
+    it('fetches nothing for a flagged map without the feature flag', () => {
         const scope = {
-            studyIds: [MSKTARGET_STUDY_ID],
+            studyIds: ['msk_impact_50k_2026'],
             hasFeatureFlag: false,
         };
         observe(() => {
@@ -97,7 +97,7 @@ describe('embeddingSources', () => {
     it('fetches the MSK-TARGET map for its own study', () => {
         const scope = {
             studyIds: [MSKTARGET_STUDY_ID],
-            hasFeatureFlag: true,
+            hasFeatureFlag: false,
         };
         observe(() => {
             getLoadedEmbeddingOptions(scope);
