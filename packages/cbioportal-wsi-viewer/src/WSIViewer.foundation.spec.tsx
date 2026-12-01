@@ -155,6 +155,41 @@ describe('WSIViewer foundation behavior', () => {
         it('shows no notice without a requested slide', () => {
             expect(loadedInstance().requestedSlideUnavailable).toBe(false);
         });
+
+        it('resolves a 12-hex link key to the slide with that WSI- key', () => {
+            const instance = makeInstance({
+                requestedSlideKey: '0224c7f94ba8',
+            });
+            action(() => {
+                instance.viewerState.hierarchy = hierarchyOf([
+                    testSlide('WSI-ffff-ffff-ffff-ffff'),
+                    testSlide('WSI-0224-c7f9-4ba8-f4a6'),
+                ]);
+            })();
+
+            expect(
+                instance.chooseInitialServableSlide(instance.servableSlides)
+                    .slide.slide_key
+            ).toBe('WSI-0224-c7f9-4ba8-f4a6');
+            expect(instance.requestedSlideUnavailable).toBe(false);
+        });
+
+        it('resolves a WSI- hash key to the slide with its 12-hex key', () => {
+            const instance = makeInstance();
+            action(() => {
+                instance.viewerState.hierarchy = hierarchyOf([
+                    testSlide('ffffffffffff'),
+                    testSlide('0224c7f94ba8'),
+                ]);
+            })();
+            window.location.hash =
+                '#wsi:slide=WSI-0224-c7f9-4ba8-f4a6&x=10&y=20&z=1';
+
+            expect(
+                instance.chooseInitialServableSlide(instance.servableSlides)
+                    .slide.slide_key
+            ).toBe('0224c7f94ba8');
+        });
     });
 
     describe('sample timeline', () => {

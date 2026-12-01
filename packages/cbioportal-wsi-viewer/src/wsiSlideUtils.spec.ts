@@ -264,6 +264,48 @@ describe('wsiSlideUtils read-only slide derivation', () => {
         ).toEqual(new Set());
     });
 
+    it.each([
+        [
+            'block::part:0224c7f94ba8::block:1111aaaa2222',
+            'block::part:WSI-0224-c7f9-4ba8-f4a6::block:WSI-1111-aaaa-2222-3333',
+        ],
+        [
+            'block::part:WSI-0224-c7f9-4ba8-f4a6::block:WSI-1111-aaaa-2222-3333',
+            'block::part:0224c7f94ba8::block:1111aaaa2222',
+        ],
+    ])(
+        'matches specimen key %p against slides keyed %p',
+        (linkKey, slideKey) => {
+            const hierarchy: PatientHierarchy = {
+                patient_id: 'P-1',
+                samples: [
+                    makeSample('S-1', [
+                        makeSlide({
+                            slide_key: 'slide-1',
+                            sample_id: 'S-1',
+                            match_level: 'BLOCK',
+                            specimen_key: slideKey,
+                        }),
+                        makeSlide({
+                            slide_key: 'slide-2',
+                            sample_id: 'S-1',
+                            match_level: 'BLOCK',
+                            specimen_key:
+                                'block::part:WSI-0224-c7f9-4ba9-f4a6::block:WSI-1111-aaaa-2222-3333',
+                        }),
+                    ]),
+                ],
+            };
+
+            expect(
+                getServableSlideIdsForPathologyFilterReadOnly(hierarchy, {
+                    sampleId: 'S-1',
+                    specimenKey: linkKey,
+                })
+            ).toEqual(new Set(['slide-1']));
+        }
+    );
+
     it('memoizes pathology filter results per hierarchy and filter', () => {
         const hierarchy: PatientHierarchy = {
             patient_id: 'P-1',

@@ -1,4 +1,5 @@
 import { normalizeBlockLabel } from './wsiNavUtils';
+import { slideKeysMatch } from './wsiSlideId';
 import {
     MatchLevel,
     PathologySlideFilter,
@@ -263,7 +264,10 @@ export function getServableSlideIdsForPathologyFilterReadOnly(
         ) {
             return false;
         }
-        if (filter.specimenKey && slide.specimen_key !== filter.specimenKey) {
+        if (
+            filter.specimenKey &&
+            !slideKeysMatch(slide.specimen_key, filter.specimenKey)
+        ) {
             return false;
         }
         if (filter.partKey && slide.part_key !== filter.partKey) {
