@@ -5,6 +5,9 @@ import React from 'react';
 import { assert } from 'chai';
 import { IBaseWaterfallPlotData, IWaterfallPlotProps } from './WaterfallPlot';
 import WaterfallPlot from 'shared/components/plots/WaterfallPlot';
+import { IAxisData, makeAxisLogScaleFunction } from './PlotsTabUtils';
+import { AxisMenuSelection } from './PlotsTabTypes';
+import _ from 'lodash';
 
 describe('WaterfallPlot', () => {
     let testData: IBaseWaterfallPlotData[] = [{ value: 2 }, { value: 4 }];
@@ -82,6 +85,60 @@ describe('WaterfallPlot', () => {
             assert.equal(datum1.value, 2);
             assert.equal(datum2.order, 2);
             assert.equal(datum2.value, 4);
+        });
+    });
+
+    describe('log scale', () => {
+        const logParams = (values: number[]) =>
+            makeAxisLogScaleFunction(
+                ({
+                    logScale: true,
+                    genericAssayDataType: 'LIMIT-VALUE',
+                    dataType: 'TREATMENT_RESPONSE',
+                } as any) as AxisMenuSelection,
+                ({
+                    datatype: 'number',
+                    data: values.map((value, i) => ({
+                        uniqueSampleKey: `sample${i}`,
+                        value,
+                    })),
+                } as any) as IAxisData
+            );
+
+        it('starts the bars at the pivot, below the lowest value', () => {
+            const values = [2, 4, 8];
+            const logPlot = new WaterfallPlot<IBaseWaterfallPlotData>({
+                ...testProps,
+                data: values.map(value => ({ value })),
+                pivotThreshold: 0.1,
+                log: logParams(values),
+            });
+            const data = logPlot.waterfallPlotData;
+            assert.closeTo(data[0].offset!, -1, 1e-9);
+            assert.closeTo(_.min(data.map(d => d.value))!, Math.log10(2), 1e-9);
+        });
+
+        it('draws near-zero values at the floor', () => {
+            const values = [1e-63, ..._.range(1, 101).map(v => v / 1000)];
+            const logPlot = new WaterfallPlot<IBaseWaterfallPlotData>({
+                ...testProps,
+                data: values.map(value => ({ value })),
+                pivotThreshold: 0.0001,
+                log: logParams(values),
+            });
+            const data = logPlot.waterfallPlotData;
+            assert.closeTo(_.min(data.map(d => d.value))!, -3, 1e-9);
+            assert.closeTo(data[0].offset!, -4, 1e-9);
+        });
+
+        it('puts the baseline at 0 without a pivot', () => {
+            const values = [2, 4, 8];
+            const logPlot = new WaterfallPlot<IBaseWaterfallPlotData>({
+                ...testProps,
+                data: values.map(value => ({ value })),
+                log: logParams(values),
+            });
+            assert.equal(logPlot.waterfallPlotData[0].offset, 0);
         });
     });
 
