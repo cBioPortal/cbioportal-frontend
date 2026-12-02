@@ -35,6 +35,7 @@ import {
     makeAxisLogScaleFunction,
     IAxisData,
     axisHasNegativeNumbers,
+    logScaleTooltipValue,
 } from './PlotsTabUtils';
 
 import _ from 'lodash';
@@ -963,6 +964,85 @@ describe('PlotsTabUtils', () => {
             assert.equal(funcs!.fLogScale(0, 10), 1);
             assert.equal(funcs!.fLogScale(90, 10), 2);
             assert.equal(funcs!.fInvLogScale(11, 10), 10);
+        });
+
+        describe('generic assay floor', () => {
+            const axisMenuSelection = ({
+                dataType: GenericAssayTypeConstants.TREATMENT_RESPONSE,
+                logScale: true,
+                genericAssayDataType: DataTypeConstants.LIMITVALUE,
+            } as any) as AxisMenuSelection;
+            // 0.001 ... 0.1, plus a zero and one near-zero outlier
+            const values = [0, 1e-63, ..._.range(1, 101).map(v => v / 1000)];
+            const axisData = ({
+                datatype: 'number',
+                data: values.map((value, i) => ({
+                    uniqueSampleKey: `sample${i}`,
+                    value,
+                })),
+            } as any) as IAxisData;
+
+            it('draws zeros and near-zero values at the floor', () => {
+                const funcs = makeAxisLogScaleFunction(
+                    axisMenuSelection,
+                    axisData
+                )!;
+                assert.closeTo(funcs.fLogScale(1e-63), -3, 1e-9);
+                assert.closeTo(funcs.fLogScale(0), -3, 1e-9);
+                assert.closeTo(funcs.fLogScale(0.01), -2, 1e-9);
+                assert.closeTo(funcs.fLogScale(100), 2, 1e-9);
+            });
+
+            it('computes the floor from every value of multi-value data', () => {
+                const multiValueData = ({
+                    datatype: 'number',
+                    data: [
+                        { uniqueSampleKey: 'a', value: [1e-63, 0.001] },
+                        ..._.range(2, 101).map(v => ({
+                            uniqueSampleKey: `sample${v}`,
+                            value: v / 1000,
+                        })),
+                    ],
+                } as any) as IAxisData;
+                const funcs = makeAxisLogScaleFunction(
+                    axisMenuSelection,
+                    multiValueData
+                )!;
+                assert.closeTo(funcs.fLogScale(1e-63), -3, 1e-9);
+            });
+
+            it("shows a value's own log in tooltips", () => {
+                const funcs = makeAxisLogScaleFunction(
+                    axisMenuSelection,
+                    axisData
+                )!;
+                assert.closeTo(
+                    logScaleTooltipValue(funcs, 1e-63) as number,
+                    -63,
+                    1e-9
+                );
+                assert.equal(logScaleTooltipValue(funcs, 0), '-∞');
+                assert.closeTo(
+                    logScaleTooltipValue(funcs, 0.01) as number,
+                    -2,
+                    1e-9
+                );
+            });
+
+            it('has no floor without axis data', () => {
+                const funcs = makeAxisLogScaleFunction(axisMenuSelection)!;
+                assert.closeTo(funcs.fLogScale(1e-63), -63, 1e-9);
+                assert.equal(funcs.fLogScale(0), 0);
+            });
+        });
+
+        it('uses fLogScale for tooltips of log2(value + 1) axes', () => {
+            const funcs = makeAxisLogScaleFunction(({
+                dataType: AlterationTypeConstants.MRNA_EXPRESSION,
+                logScale: true,
+            } as any) as AxisMenuSelection)!;
+            assert.equal(logScaleTooltipValue(funcs, 0), 0);
+            assert.equal(logScaleTooltipValue(funcs, 3), 2);
         });
     });
 

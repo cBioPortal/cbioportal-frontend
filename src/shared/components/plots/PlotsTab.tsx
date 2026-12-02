@@ -5199,11 +5199,17 @@ export default class PlotsTab extends React.Component<IPlotsTabProps, {}> {
     }
 
     @computed get horzLogScaleFunction(): IAxisLogScaleParams | undefined {
-        return makeAxisLogScaleFunction(this.horzSelection);
+        return makeAxisLogScaleFunction(
+            this.horzSelection,
+            this.horzAxisDataPromise.result
+        );
     }
 
     @computed get vertLogScaleFunction(): IAxisLogScaleParams | undefined {
-        return makeAxisLogScaleFunction(this.vertSelection);
+        return makeAxisLogScaleFunction(
+            this.vertSelection,
+            this.vertAxisDataPromise.result
+        );
     }
 
     @computed get showNoGenericAssaySelectedWarning() {
