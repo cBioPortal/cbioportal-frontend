@@ -162,7 +162,8 @@ export default class ResultsViewPage extends React.Component<
     }
 
     componentDidMount() {
-        // Remove bookmark user settings query param after initialization
+        // Remove bookmark user settings from the hash and query param after initialization
+        this.urlWrapper.clearBookmarkUserSettingsHash();
         const newParams = _.clone(this.routing.query);
         newParams[USER_SETTINGS_QUERY_PARAM] = undefined;
         this.routing.updateRoute(newParams);
@@ -277,10 +278,6 @@ export default class ResultsViewPage extends React.Component<
                                     store.plotsTabStore.customAttributes
                                 }
                                 genesets={store.plotsTabStore.genesets}
-                                genericAssayEntitiesGroupByMolecularProfileId={
-                                    store.plotsTabStore
-                                        .genericAssayEntitiesGroupByMolecularProfileId
-                                }
                                 studyIds={store.plotsTabStore.studyIds}
                                 molecularProfilesWithData={
                                     store.plotsTabStore

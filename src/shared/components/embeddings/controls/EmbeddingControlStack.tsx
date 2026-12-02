@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { GeneColoringSuggestions } from '../EmbeddingsPanelStore';
 import Select from 'react-select';
 import ColorSamplesByDropdown from 'shared/components/colorSamplesByDropdown/ColorSamplesByDropdown';
 import {
@@ -7,6 +8,8 @@ import {
 } from 'shared/components/plots/PlotsTabTypes';
 import { Gene, ClinicalAttribute } from 'cbioportal-ts-api-client';
 import { TooltipDropdown } from 'shared/components/embeddings/controls/TooltipDropdown';
+import { SelectionList } from 'shared/components/embeddings/controls/SelectionList';
+import { MapSelectionSummary } from 'shared/components/embeddings/state/MapSelection';
 
 export interface EmbeddingControlStackProps {
     // Map
@@ -23,8 +26,14 @@ export interface EmbeddingControlStackProps {
 
     // Color by
     genes: Gene[];
+    /** Reaching for the colour-by menu is what starts the gene list loading. */
+    onColorByReached?: () => void;
     clinicalAttributes: ClinicalAttribute[];
     additionalGroups?: ColoringMenuOmnibarGroup[];
+    /** Listed at the top of the colour-by menu in place of the full gene list. */
+    suggestedGenes?: GeneColoringSuggestions;
+    /** Listed first in the colour-by menu, ahead of every group. */
+    pinnedColoringOptions?: ColoringMenuOmnibarOption[];
     selectedColoringOption?: ColoringMenuOmnibarOption;
     isLoading: boolean;
     mutationDataExists: boolean;
@@ -33,10 +42,13 @@ export interface EmbeddingControlStackProps {
     mutationTypeEnabled: boolean;
     copyNumberEnabled: boolean;
     structuralVariantEnabled: boolean;
+    mrnaDataExists: boolean;
+    mrnaEnabled: boolean;
     onColoringSelectionChange: (option?: ColoringMenuOmnibarOption) => void;
     onMutationTypeToggle: (enabled: boolean) => void;
     onCopyNumberToggle: (enabled: boolean) => void;
     onStructuralVariantToggle: (enabled: boolean) => void;
+    onMrnaToggle: (enabled: boolean) => void;
 
     // Tooltip fields
     tooltipFieldGroups: {
@@ -45,6 +57,15 @@ export interface EmbeddingControlStackProps {
     }[];
     selectedTooltipFields: Set<string>;
     onTooltipFieldsChange: (fields: Set<string>) => void;
+
+    // Selections, one per lasso.
+    selections: MapSelectionSummary[];
+    onRemoveSelection: (id: number) => void;
+    onRenameSelection: (id: number, name: string) => void;
+    onClearSelections: () => void;
+    onCompareSelections?: () => void;
+    isComparingSelections?: boolean;
+    selectionsEmptyHint?: string;
 
     // Pan/Select lives in EmbeddingsTab's top bar, not here.
     onCenter: () => void;
@@ -87,6 +108,13 @@ const SELECT_STYLES = {
     multiValue: (base: any) => ({ ...base, fontSize: '11px' }),
 };
 
+// Wider than its box, so the suggested-gene heading and long clinical
+// attribute names fit on one line; it overlays the map, which has room.
+const COLOR_BY_SELECT_STYLES = {
+    ...SELECT_STYLES,
+    menu: (base: any) => ({ ...SELECT_STYLES.menu(base), minWidth: '240px' }),
+};
+
 export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
     mapOptions,
     selectedMapOption,
@@ -94,8 +122,11 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
     showMapColorTooltipControls,
     showMapInControlStack = true,
     genes,
+    onColorByReached,
     clinicalAttributes,
     additionalGroups,
+    suggestedGenes,
+    pinnedColoringOptions,
     selectedColoringOption,
     isLoading,
     mutationDataExists,
@@ -104,13 +135,23 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
     mutationTypeEnabled,
     copyNumberEnabled,
     structuralVariantEnabled,
+    mrnaDataExists,
+    mrnaEnabled,
     onColoringSelectionChange,
     onMutationTypeToggle,
     onCopyNumberToggle,
     onStructuralVariantToggle,
+    onMrnaToggle,
     tooltipFieldGroups,
     selectedTooltipFields,
     onTooltipFieldsChange,
+    selections,
+    onRemoveSelection,
+    onRenameSelection,
+    onClearSelections,
+    onCompareSelections,
+    isComparingSelections,
+    selectionsEmptyHint,
     onCenter,
     isLockedToPrimary,
     onToggleLockedToPrimary,
@@ -149,12 +190,18 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
             )}
 
             {showMapColorTooltipControls && (
-                <div style={{ width: '190px' }}>
+                <div
+                    style={{ width: '190px' }}
+                    onMouseEnter={onColorByReached}
+                    onFocusCapture={onColorByReached}
+                >
                     <span style={ROW_LABEL_STYLE}>Color by</span>
                     <ColorSamplesByDropdown
                         genes={genes}
                         clinicalAttributes={clinicalAttributes}
                         additionalGroups={additionalGroups}
+                        suggestedGenes={suggestedGenes}
+                        pinnedOptions={pinnedColoringOptions}
                         selectedOption={selectedColoringOption}
                         hasNoQueriedGenes={true}
                         isLoading={isLoading}
@@ -164,13 +211,16 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
                         mutationTypeEnabled={mutationTypeEnabled}
                         copyNumberEnabled={copyNumberEnabled}
                         structuralVariantEnabled={structuralVariantEnabled}
+                        mrnaDataExists={mrnaDataExists}
+                        mrnaEnabled={mrnaEnabled}
                         stacked
                         onSelectionChange={onColoringSelectionChange}
                         onMutationTypeToggle={onMutationTypeToggle}
                         onCopyNumberToggle={onCopyNumberToggle}
                         onStructuralVariantToggle={onStructuralVariantToggle}
+                        onMrnaToggle={onMrnaToggle}
                         hideLabel
-                        selectStyles={SELECT_STYLES}
+                        selectStyles={COLOR_BY_SELECT_STYLES}
                     />
                 </div>
             )}
@@ -187,6 +237,16 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
                     />
                 </div>
             )}
+
+            <SelectionList
+                selections={selections}
+                onRemove={onRemoveSelection}
+                onRename={onRenameSelection}
+                onClear={onClearSelections}
+                onCompare={onCompareSelections}
+                isComparing={isComparingSelections}
+                emptyHint={selectionsEmptyHint}
+            />
 
             {isPrimaryPanel && (
                 <div>
