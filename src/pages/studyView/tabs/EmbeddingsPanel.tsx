@@ -277,7 +277,12 @@ export class EmbeddingsPanel extends React.Component<
                     }
                     this.centerViewTimeoutId = setTimeout(() => {
                         this.centerViewTimeoutId = undefined;
-                        if (!this.viewStateInitialized) {
+                        // plotData can empty again within the debounce; wait
+                        // for the points to come back rather than frame none.
+                        if (
+                            !this.viewStateInitialized &&
+                            this.plotData.length > 0
+                        ) {
                             this.centerView();
                             this.viewStateInitialized = true;
                         }
