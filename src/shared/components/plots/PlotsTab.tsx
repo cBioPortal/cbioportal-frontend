@@ -3539,7 +3539,11 @@ export default class PlotsTab extends React.Component<IPlotsTabProps, {}> {
             d,
             this.props.studyIdToStudy || {},
             this.coloringMenuSelection.selectedOption &&
-                this.coloringMenuSelection.selectedOption.info.clinicalAttribute
+                this.coloringMenuSelection.selectedOption.info
+                    .clinicalAttribute,
+            this.isHorizontalWaterfallPlot
+                ? this.horzLogScaleFunction
+                : this.vertLogScaleFunction
         );
     }
 
@@ -5199,17 +5203,53 @@ export default class PlotsTab extends React.Component<IPlotsTabProps, {}> {
     }
 
     @computed get horzLogScaleFunction(): IAxisLogScaleParams | undefined {
-        return makeAxisLogScaleFunction(
-            this.horzSelection,
-            this.horzAxisDataPromise.result
-        );
+        return this.makeLogScaleFunction(this.horzSelection, true);
     }
 
     @computed get vertLogScaleFunction(): IAxisLogScaleParams | undefined {
-        return makeAxisLogScaleFunction(
-            this.vertSelection,
-            this.vertAxisDataPromise.result
-        );
+        return this.makeLogScaleFunction(this.vertSelection, false);
+    }
+
+    // A log axis' floor is computed from the values the current plot draws on
+    // it, and for a waterfall plot from its pivot as well.
+    private makeLogScaleFunction(
+        selection: AxisMenuSelection,
+        horizontal: boolean
+    ): IAxisLogScaleParams | undefined {
+        if (!selection.logScale) {
+            return undefined;
+        }
+        let plottedValues: number[] | undefined;
+        let pivot: number | undefined;
+        switch (this.plotType.result) {
+            case PlotType.ScatterPlot:
+                plottedValues = this.scatterPlotData.result?.map(d =>
+                    horizontal ? d.x : d.y
+                );
+                break;
+            case PlotType.BoxPlot: {
+                // only the numeric axis of a box plot can be log-scaled
+                const boxPlotData = this.boxPlotData.result;
+                if (boxPlotData && boxPlotData.horizontal === horizontal) {
+                    plottedValues = _.flatMap(boxPlotData.data, box =>
+                        box.data.map(d => d.value)
+                    );
+                }
+                break;
+            }
+            case PlotType.WaterfallPlot:
+                if (
+                    this.waterfallPlotData.result &&
+                    this.isHorizontalWaterfallPlot === horizontal
+                ) {
+                    plottedValues = this.waterfallPlotData.result.data.map(
+                        d => d.value
+                    );
+                    pivot = this.waterfallPlotPivotThreshold;
+                }
+                break;
+        }
+        return makeAxisLogScaleFunction(selection, plottedValues, pivot);
     }
 
     @computed get showNoGenericAssaySelectedWarning() {

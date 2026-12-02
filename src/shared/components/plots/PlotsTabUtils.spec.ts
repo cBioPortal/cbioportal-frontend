@@ -36,7 +36,10 @@ import {
     IAxisData,
     axisHasNegativeNumbers,
     logScaleTooltipValue,
+    logScaleFloor,
+    waterfallPlotTooltip,
 } from './PlotsTabUtils';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 import _ from 'lodash';
 import { GenericAssayTypeConstants } from 'shared/lib/GenericAssayUtils/GenericAssayConfig';
@@ -974,18 +977,11 @@ describe('PlotsTabUtils', () => {
             } as any) as AxisMenuSelection;
             // 0.001 ... 0.1, plus a zero and one near-zero outlier
             const values = [0, 1e-63, ..._.range(1, 101).map(v => v / 1000)];
-            const axisData = ({
-                datatype: 'number',
-                data: values.map((value, i) => ({
-                    uniqueSampleKey: `sample${i}`,
-                    value,
-                })),
-            } as any) as IAxisData;
 
             it('draws zeros and near-zero values at the floor', () => {
                 const funcs = makeAxisLogScaleFunction(
                     axisMenuSelection,
-                    axisData
+                    values
                 )!;
                 assert.closeTo(funcs.fLogScale(1e-63), -3, 1e-9);
                 assert.closeTo(funcs.fLogScale(0), -3, 1e-9);
@@ -993,28 +989,10 @@ describe('PlotsTabUtils', () => {
                 assert.closeTo(funcs.fLogScale(100), 2, 1e-9);
             });
 
-            it('computes the floor from every value of multi-value data', () => {
-                const multiValueData = ({
-                    datatype: 'number',
-                    data: [
-                        { uniqueSampleKey: 'a', value: [1e-63, 0.001] },
-                        ..._.range(2, 101).map(v => ({
-                            uniqueSampleKey: `sample${v}`,
-                            value: v / 1000,
-                        })),
-                    ],
-                } as any) as IAxisData;
-                const funcs = makeAxisLogScaleFunction(
-                    axisMenuSelection,
-                    multiValueData
-                )!;
-                assert.closeTo(funcs.fLogScale(1e-63), -3, 1e-9);
-            });
-
             it("shows a value's own log in tooltips", () => {
                 const funcs = makeAxisLogScaleFunction(
                     axisMenuSelection,
-                    axisData
+                    values
                 )!;
                 assert.closeTo(
                     logScaleTooltipValue(funcs, 1e-63) as number,
@@ -1029,10 +1007,83 @@ describe('PlotsTabUtils', () => {
                 );
             });
 
-            it('has no floor without axis data', () => {
+            it('moves the floor a decade below a pivot that is below it', () => {
+                const funcs = makeAxisLogScaleFunction(
+                    axisMenuSelection,
+                    values,
+                    0.0001
+                )!;
+                assert.closeTo(funcs.fLogScale(1e-63), -5, 1e-9);
+                assert.closeTo(funcs.fLogScale(0.0001), -4, 1e-9);
+            });
+
+            it('has no floor without plotted values', () => {
                 const funcs = makeAxisLogScaleFunction(axisMenuSelection)!;
                 assert.closeTo(funcs.fLogScale(1e-63), -63, 1e-9);
                 assert.equal(funcs.fLogScale(0), 0);
+            });
+        });
+
+        describe('logScaleFloor', () => {
+            const values = _.range(1, 101).map(v => v / 1000);
+            it('is the data floor without a pivot', () => {
+                assert.closeTo(logScaleFloor(values), 0.001, 1e-12);
+            });
+            it('is the data floor when the pivot is above it', () => {
+                assert.closeTo(logScaleFloor(values, 0.05), 0.001, 1e-12);
+            });
+            it('is a decade below the pivot when the pivot is below it', () => {
+                assert.closeTo(logScaleFloor(values, 0.0001), 0.00001, 1e-12);
+            });
+            it('ignores a pivot that is not positive', () => {
+                assert.closeTo(logScaleFloor(values, 0), 0.001, 1e-12);
+            });
+        });
+
+        describe('waterfallPlotTooltip', () => {
+            const funcs = makeAxisLogScaleFunction(
+                ({
+                    dataType: GenericAssayTypeConstants.TREATMENT_RESPONSE,
+                    logScale: true,
+                    genericAssayDataType: DataTypeConstants.LIMITVALUE,
+                } as any) as AxisMenuSelection,
+                _.range(1, 101).map(v => v / 1000)
+            )!;
+            const tooltipText = (untransformedValue: number) =>
+                renderToStaticMarkup(
+                    waterfallPlotTooltip(
+                        ({
+                            sampleId: 'sample1',
+                            studyId: 'study1',
+                            value: funcs.fLogScale(untransformedValue),
+                            untransformedValue,
+                        } as any) as IWaterfallPlotData,
+                        {},
+                        undefined,
+                        funcs
+                    )
+                );
+
+            it("shows a clamped value's own log", () => {
+                assert.include(tooltipText(1e-63), '-63.0000');
+            });
+
+            it('shows -∞ for a zero', () => {
+                assert.include(tooltipText(0), '-∞');
+            });
+
+            it('shows the plotted value without a log scale', () => {
+                const html = renderToStaticMarkup(
+                    waterfallPlotTooltip(
+                        ({
+                            sampleId: 'sample1',
+                            studyId: 'study1',
+                            value: 0.5,
+                        } as any) as IWaterfallPlotData,
+                        {}
+                    )
+                );
+                assert.include(html, '0.5000');
             });
         });
 
