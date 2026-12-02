@@ -41,6 +41,9 @@ import LegendLabelComponent from './LegendLabelComponent';
 export interface IBaseWaterfallPlotData extends IValue1D {
     order?: number | undefined;
     offset?: number;
+    // On a log scale, `value` holds the plotted (log-transformed) position
+    // and this holds the original value.
+    untransformedValue?: number;
     fill?: string;
     fillOpacity?: number;
     stroke?: string;
@@ -544,9 +547,10 @@ export default class WaterfallPlot<
         // add offset to data points and log-transform when applicable
         _.each(dataPoints, (d: IBaseWaterfallPlotData) => {
             d.offset = baseline;
-            d.value = logTransFormFunc
-                ? logTransFormFunc.fLogScale(d.value, logOffset)
-                : d.value;
+            if (logTransFormFunc) {
+                d.untransformedValue = d.value;
+                d.value = logTransFormFunc.fLogScale(d.value, logOffset);
+            }
         });
 
         return dataPoints;

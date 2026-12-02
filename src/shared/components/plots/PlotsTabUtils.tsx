@@ -278,7 +278,11 @@ export interface IScatterPlotData
 export interface IWaterfallPlotData
     extends IPlotSampleData,
         IValue1D,
-        IThreshold1D {}
+        IThreshold1D {
+    // Set by WaterfallPlot on a log scale, where `value` becomes the plotted
+    // position (see IBaseWaterfallPlotData).
+    untransformedValue?: number;
+}
 
 export interface IAxisLogScaleParams {
     label: string;
@@ -2722,14 +2726,16 @@ function generalScatterPlotTooltip<D extends IPlotSampleData>(
 export function waterfallPlotTooltip(
     d: IWaterfallPlotData,
     studyIdToStudy: { [studyId: string]: CancerStudy },
-    coloringClinicalAttribute?: ClinicalAttribute
+    coloringClinicalAttribute?: ClinicalAttribute,
+    log?: IAxisLogScaleParams
 ) {
     return generalWaterfallPlotTooltip<IWaterfallPlotData>(
         d,
         studyIdToStudy,
         'value',
         'thresholdType',
-        coloringClinicalAttribute
+        coloringClinicalAttribute,
+        log
     );
 }
 
@@ -2738,7 +2744,8 @@ function generalWaterfallPlotTooltip<D extends IWaterfallPlotData>(
     studyIdToStudy: { [studyId: string]: CancerStudy },
     valueKey: keyof D,
     thresholdTypeKey?: keyof D,
-    coloringClinicalAttribute?: ClinicalAttribute
+    coloringClinicalAttribute?: ClinicalAttribute,
+    log?: IAxisLogScaleParams
 ) {
     const mutationsSection = tooltipMutationsSection(d);
     const cnaSection = tooltipCnaSection(d);
@@ -2751,10 +2758,20 @@ function generalWaterfallPlotTooltip<D extends IWaterfallPlotData>(
         );
     }
 
-    let value: any = d[valueKey];
-    value = value.toFixed(4);
+    // On a log scale the plot replaces the value with its plotted position,
+    // which may be raised to the axis' lower bound, and keeps the original in
+    // untransformedValue.
+    let value: number | string =
+        log && d.untransformedValue !== undefined
+            ? logScaleTooltipValue(log, d.untransformedValue)
+            : (d[valueKey] as any);
+    if (typeof value === 'number') {
+        value = value.toFixed(4);
+    }
     const thresholdType =
-        thresholdTypeKey && d[thresholdTypeKey] ? d[thresholdTypeKey] : '';
+        thresholdTypeKey && d[thresholdTypeKey]
+            ? String(d[thresholdTypeKey])
+            : '';
 
     return (
         <div>
@@ -3798,7 +3815,8 @@ export function makeClinicalAttributeOptions(
 
 export function makeAxisLogScaleFunction(
     axisSelection: AxisMenuSelection,
-    axisData?: IAxisData
+    plottedValues?: number[],
+    pivot?: number
 ): IAxisLogScaleParams | undefined {
     if (!axisSelection.logScale) {
         return undefined;
@@ -3820,9 +3838,11 @@ export function makeAxisLogScaleFunction(
     // log-transformation parameters for generic assay profile data, which
     // use log10. Values below the floor, including zeros, are drawn at the
     // floor, so a few near-zero values can't stretch the axis over dozens of
-    // decades. Without axis data there is no floor, and values that can't be
-    // log-transformed are drawn at 0.
-    const floor = axisData ? computeLogFloor(axisValues(axisData)) : undefined;
+    // decades. Without plotted values there is no floor, and values that
+    // can't be log-transformed are drawn at 0.
+    const floor = plottedValues
+        ? logScaleFloor(plottedValues, pivot)
+        : undefined;
     return {
         label: 'log10',
         // For log transformation of data sets with negative values, an
@@ -3841,11 +3861,15 @@ export function makeAxisLogScaleFunction(
     };
 }
 
-function axisValues(axisData: IAxisData): number[] {
-    if (!isNumberData(axisData)) {
-        return [];
-    }
-    return _.flatMap(axisData.data, d => d.value);
+// Lower bound of a generic assay log axis, computed from the values the plot
+// draws on it. A waterfall plot's bars start at its pivot: when the pivot is
+// below the data's floor, the floor moves a decade below the pivot, so values
+// below the pivot are still drawn below it.
+export function logScaleFloor(values: number[], pivot?: number): number {
+    const floor = computeLogFloor(values);
+    return pivot !== undefined && pivot > 0 && pivot < floor
+        ? pivot / 10
+        : floor;
 }
 
 export function axisHasNegativeNumbers(axisData: IAxisData): boolean {
