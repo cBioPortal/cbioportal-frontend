@@ -259,6 +259,8 @@ export class EmbeddingDeckGLVisualization extends React.Component<
                 selectedTooltipFields={this.props.selectedTooltipFields}
                 colorByLabel={this.props.colorByLabel}
                 tooltipFieldOptions={this.props.tooltipFieldOptions}
+                tooltipFieldGroups={this.props.tooltipFieldGroups}
+                onTooltipFieldsChange={this.props.onTooltipFieldsChange}
                 clinicalAttributeValueMaps={
                     this.props.clinicalAttributeValueMaps
                 }

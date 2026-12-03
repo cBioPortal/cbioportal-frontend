@@ -2612,6 +2612,8 @@ export class EmbeddingsPanel extends React.Component<
             selectionMode: this.props.selectionMode,
             onSelectionModeChange: this.props.onSelectionModeChange,
             tooltipFieldOptions: this.tooltipFieldOptions,
+            tooltipFieldGroups: this.tooltipFieldGroups,
+            onTooltipFieldsChange: this.props.onTooltipFieldsChange,
             clinicalAttributeValueMaps: this.tooltipClinicalAttributeValueMaps,
             mapAttributeValueMaps: this.tooltipMapAttributeValueMaps,
             geneValueMaps: this.tooltipGeneValueMaps,
@@ -2623,7 +2625,7 @@ export class EmbeddingsPanel extends React.Component<
                     mapOptions={this.reactSelectEmbeddingOptions}
                     selectedMapOption={this.selectedReactSelectOption}
                     onMapChange={this.onEmbeddingChange}
-                    showMapColorTooltipControls={this.shouldShowControls}
+                    showMapColorControls={this.shouldShowControls}
                     showMapInControlStack={
                         this.props.panelCount > 1 && !this.props.isMapLocked
                     }
@@ -2651,9 +2653,6 @@ export class EmbeddingsPanel extends React.Component<
                     onMutationTypeToggle={this.onMutationTypeToggle}
                     onCopyNumberToggle={this.onCopyNumberToggle}
                     onStructuralVariantToggle={this.onStructuralVariantToggle}
-                    tooltipFieldGroups={this.tooltipFieldGroups}
-                    selectedTooltipFields={this.props.tooltipFields}
-                    onTooltipFieldsChange={this.props.onTooltipFieldsChange}
                     selections={this.selectionSummaries}
                     onRemoveSelection={this.removeSelection}
                     onRenameSelection={this.renameSelection}
@@ -2665,7 +2664,6 @@ export class EmbeddingsPanel extends React.Component<
                             ? 'Draw on the map to make one.'
                             : undefined
                     }
-                    onCenter={this.centerView}
                     isLockedToPrimary={this.props.isLockedToPrimary}
                     onToggleLockedToPrimary={this.props.onToggleLockedToPrimary}
                     isMapLocked={this.props.isMapLocked}

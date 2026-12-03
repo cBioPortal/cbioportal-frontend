@@ -71,4 +71,52 @@ describe('TooltipDisplay', () => {
         );
         assert.deepEqual(links, []);
     });
+
+    describe('field picker', () => {
+        const fieldProps = {
+            tooltipFieldGroups: [
+                {
+                    label: 'Clinical',
+                    options: [{ value: 'clinical_AGE', label: 'Age' }],
+                },
+            ],
+            onTooltipFieldsChange: () => {},
+        };
+        const picker = (props: TooltipDisplayProps) =>
+            mount(<TooltipDisplay {...props} />).find(
+                '[data-test="embeddings-tooltip-field-picker"]'
+            );
+
+        it('is offered once the tooltip is pinned', () => {
+            assert.equal(
+                picker(makeProps({ ...fieldProps, isPinned: true })).length,
+                1
+            );
+        });
+
+        it('is replaced by a hint while the tooltip only follows the cursor', () => {
+            const wrapper = mount(
+                <TooltipDisplay {...makeProps(fieldProps)} />
+            );
+            assert.equal(
+                wrapper.find('[data-test="embeddings-tooltip-field-picker"]')
+                    .length,
+                0
+            );
+            assert.include(wrapper.text(), 'Click the point to pin it');
+        });
+
+        it('is not offered for a point outside the cohort, which has no fields', () => {
+            assert.equal(
+                picker(
+                    makeProps({
+                        ...fieldProps,
+                        isPinned: true,
+                        hoveredPoint: { ...point, isInCohort: false },
+                    })
+                ).length,
+                0
+            );
+        });
+    });
 });

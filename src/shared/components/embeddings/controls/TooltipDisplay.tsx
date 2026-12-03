@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { EmbeddingPoint } from '../EmbeddingTypes';
 import { getPatientViewUrl, getSampleViewUrl } from 'shared/api/urls';
+import { TooltipDropdown } from './TooltipDropdown';
 
 export interface TooltipFieldValueMaps {
     // Keyed by clinical attribute id (e.g. 'CANCER_TYPE', 'OS_MONTHS').
@@ -22,10 +23,35 @@ export interface TooltipDisplayProps {
     // Labels for the fields the user picked from the tooltip fields dropdown
     // (value formats: `clinical_<id>`, `mapattr_<fieldName>`, `gene_<entrezGeneId>`).
     tooltipFieldOptions?: { value: string; label: string }[];
+    // Offered in a pinned tooltip to add or remove fields.
+    tooltipFieldGroups?: {
+        label: string;
+        options: { value: string; label: string }[];
+    }[];
+    onTooltipFieldsChange?: (fields: Set<string>) => void;
     clinicalAttributeValueMaps?: Map<string, Map<string, string>>;
     mapAttributeValueMaps?: Map<string, Map<string, string>>;
     geneValueMaps?: Map<number, Map<string, string>>;
 }
+
+// Sized to sit under the fields; the menu opens upward because the tooltip
+// is anchored to the bottom of the map.
+const FIELD_PICKER_STYLES = {
+    container: (base: any) => ({ ...base, width: '260px', marginTop: '6px' }),
+    control: (base: any) => ({
+        ...base,
+        fontSize: '12px',
+        minHeight: '28px',
+        boxShadow: 'none',
+    }),
+    menu: (base: any) => ({
+        ...base,
+        fontSize: '12px',
+        color: '#333',
+        zIndex: 9999,
+    }),
+    multiValue: (base: any) => ({ ...base, fontSize: '11px' }),
+};
 
 interface TooltipFieldRow {
     label: string;
@@ -148,6 +174,8 @@ export const TooltipDisplay: React.FC<TooltipDisplayProps> = ({
     selectedTooltipFields,
     colorByLabel,
     tooltipFieldOptions,
+    tooltipFieldGroups,
+    onTooltipFieldsChange,
     clinicalAttributeValueMaps,
     mapAttributeValueMaps,
     geneValueMaps,
@@ -344,6 +372,32 @@ export const TooltipDisplay: React.FC<TooltipDisplayProps> = ({
                     )}
                 </div>
             ))}
+            {onTooltipFieldsChange &&
+                tooltipFieldGroups &&
+                !isOutOfCohort &&
+                (isPinned ? (
+                    <div data-test="embeddings-tooltip-field-picker">
+                        <TooltipDropdown
+                            selectedFields={selectedTooltipFields || new Set()}
+                            onSelectionChange={onTooltipFieldsChange}
+                            options={tooltipFieldGroups}
+                            hideLabel
+                            menuPlacement="top"
+                            placeholder="Show more fields..."
+                            selectStyles={FIELD_PICKER_STYLES}
+                        />
+                    </div>
+                ) : (
+                    <div
+                        style={{
+                            marginTop: '4px',
+                            color: 'rgba(255,255,255,0.6)',
+                            fontSize: '11px',
+                        }}
+                    >
+                        Click the point to pin it and show more fields
+                    </div>
+                ))}
         </div>
     );
 };

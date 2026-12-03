@@ -16,6 +16,8 @@ export interface TooltipDropDownProps {
     // own caption.
     hideLabel?: boolean;
     selectStyles?: { [key: string]: (base: any, state: any) => any };
+    menuPlacement?: 'auto' | 'bottom' | 'top';
+    placeholder?: string;
 }
 
 export class TooltipDropdown extends React.Component<TooltipDropDownProps> {
@@ -110,6 +112,8 @@ export class TooltipDropdown extends React.Component<TooltipDropDownProps> {
                     defaultOptions={true}
                     cacheOptions={true}
                     loadingMessage={() => 'Searching...'}
+                    menuPlacement={this.props.menuPlacement}
+                    placeholder={this.props.placeholder}
                     value={selectedOptions}
                     onChange={this.handleSelectionChange}
                     styles={
