@@ -126,6 +126,7 @@ export interface IEmbeddingsPanelProps {
         cohortCount: number;
     }) => void;
     clearFilterRequestId: number;
+    fitRequestId: number;
     // Plain mutable holder, not a reactive prop - see EmbeddingsTab's
     // primaryViewStateHolder.
     primaryViewStateHolder: { current: ViewState | null };
@@ -474,6 +475,9 @@ export class EmbeddingsPanel extends React.Component<
             prevProps.clearFilterRequestId !== this.props.clearFilterRequestId
         ) {
             this.clearOwnFilters();
+        }
+        if (prevProps.fitRequestId !== this.props.fitRequestId) {
+            this.centerView();
         }
         if (
             this.props.isMapLocked &&

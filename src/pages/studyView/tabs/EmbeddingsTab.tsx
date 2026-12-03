@@ -164,6 +164,8 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
     // Increments on "Clear" - every panel resets its own filters in
     // response (see EmbeddingsPanel.componentDidUpdate).
     @observable private sharedClearFilterRequestId = 0;
+    // Increments on "Fit"; every panel reframes its map in response.
+    @observable private sharedFitRequestId = 0;
 
     constructor(props: IEmbeddingsTabProps) {
         super(props);
@@ -202,6 +204,11 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
     @action.bound
     private onSharedSelectionModeChange(mode: 'none' | 'lasso') {
         this.sharedSelectionMode = mode;
+    }
+
+    @action.bound
+    private onFitAll() {
+        this.sharedFitRequestId += 1;
     }
 
     @action.bound
@@ -541,6 +548,7 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
                             clearFilterRequestId={
                                 this.sharedClearFilterRequestId
                             }
+                            fitRequestId={this.sharedFitRequestId}
                             primaryViewStateHolder={this.primaryViewStateHolder}
                             onPrimaryViewStateChange={this.setPrimaryViewState}
                             isLockedToPrimary={this.sharedLockToPrimary}
@@ -676,6 +684,33 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
                                 <path d="M3 8c0-3 2-5 6-5s8 2 10 6c2 4 1 8-2 10s-7 2-10 0S1 13 3 8Z" />
                             </svg>
                             Select
+                        </button>
+                        <button
+                            data-test="embeddings-fit-button"
+                            onClick={this.onFitAll}
+                            style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                padding: '4px 8px',
+                                fontSize: '11px',
+                                border: 'none',
+                                borderLeft: '1px solid #ddd',
+                                borderRadius: '0 3px 3px 0',
+                                cursor: 'pointer',
+                                backgroundColor: 'transparent',
+                                color: '#333',
+                            }}
+                            title="Fit the whole map in view"
+                        >
+                            <i
+                                className="fa-solid fa-expand"
+                                style={{
+                                    marginRight: '4px',
+                                    fontSize: '11px',
+                                }}
+                            ></i>
+                            Fit
                         </button>
                     </div>
 
