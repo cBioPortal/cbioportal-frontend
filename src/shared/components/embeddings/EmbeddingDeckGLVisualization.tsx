@@ -229,6 +229,9 @@ export class EmbeddingDeckGLVisualization extends React.Component<
     };
 
     private handleKeyDown = (e: KeyboardEvent) => {
+        // A handled Escape closed something inside the tooltip, such as the
+        // field picker's menu, rather than asking to unpin it.
+        if (e.defaultPrevented) return;
         if (e.key === 'Escape' && this.props.pinnedPoint) {
             if (this.props.onUnpinPoint) {
                 this.props.onUnpinPoint();

@@ -103,7 +103,10 @@ describe('TooltipDisplay', () => {
                     .length,
                 0
             );
-            assert.include(wrapper.text(), 'Click the point to pin it');
+            assert.include(
+                wrapper.text(),
+                'Click the point to add more fields'
+            );
         });
 
         it('is not offered for a point outside the cohort, which has no fields', () => {
@@ -117,6 +120,60 @@ describe('TooltipDisplay', () => {
                 ).length,
                 0
             );
+        });
+
+        describe('added fields', () => {
+            const addedProps = (overrides: Partial<TooltipDisplayProps>) =>
+                makeProps({
+                    ...fieldProps,
+                    tooltipFieldOptions: [
+                        { value: 'clinical_AGE', label: 'Age' },
+                    ],
+                    selectedTooltipFields: new Set(['clinical_AGE']),
+                    clinicalAttributeValueMaps: new Map([
+                        ['AGE', new Map([['key1', '54']])],
+                    ]),
+                    ...overrides,
+                });
+            const removeButtons = (props: TooltipDisplayProps) =>
+                mount(<TooltipDisplay {...props} />).find(
+                    'button[data-test="embeddings-tooltip-remove-field"]'
+                );
+
+            it('can each be removed from a pinned tooltip', () => {
+                let changed: Set<string> | undefined;
+                const buttons = removeButtons(
+                    addedProps({
+                        isPinned: true,
+                        onTooltipFieldsChange: fields => (changed = fields),
+                    })
+                );
+                assert.equal(buttons.length, 1);
+                buttons.simulate('click');
+                assert.deepEqual(Array.from(changed!), []);
+            });
+
+            it('have no remove button while the tooltip only follows the cursor', () => {
+                assert.equal(removeButtons(addedProps({})).length, 0);
+            });
+
+            it('stay listed as NA in a pinned tooltip when the point has no value, so they can still be removed', () => {
+                const wrapper = mount(
+                    <TooltipDisplay
+                        {...addedProps({
+                            isPinned: true,
+                            clinicalAttributeValueMaps: new Map(),
+                        })}
+                    />
+                );
+                assert.include(wrapper.text(), 'Age: NA');
+                assert.equal(
+                    wrapper.find(
+                        'button[data-test="embeddings-tooltip-remove-field"]'
+                    ).length,
+                    1
+                );
+            });
         });
     });
 });
