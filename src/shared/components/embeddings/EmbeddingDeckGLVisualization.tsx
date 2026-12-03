@@ -168,7 +168,11 @@ export class EmbeddingDeckGLVisualization extends React.Component<
         ) {
             this.cachedView = new OrthographicView({
                 id: 'ortho',
-                controller: !this.state.isSelecting,
+                // Double-click zoom makes deck hold every click until the
+                // double-click window passes, which delays pinning a point.
+                controller: this.state.isSelecting
+                    ? false
+                    : { doubleClickZoom: false },
             });
             this.cachedViewIsSelecting = this.state.isSelecting;
         }
