@@ -706,6 +706,26 @@ export class EmbeddingsPanel extends React.Component<
         // Keyed by uniqueSampleKey like every other sample-embedding lookup, not patientId (which would be wrong for sample-only attributes).
         if (this.selectedEmbedding?.data.embedding_type === 'samples') {
             const sampleValueMap = new Map<string, string>();
+            if (attr.patientAttribute) {
+                // Patient rows carry no sample key; each sample takes its
+                // patient's value.
+                const patientValues = new Map<string, string>();
+                cacheEntry.result.data.forEach(d => {
+                    if ('value' in d) {
+                        patientValues.set(
+                            d.uniquePatientKey,
+                            d.value || 'Unknown'
+                        );
+                    }
+                });
+                (this.store.samples.result || []).forEach(sample => {
+                    const value = patientValues.get(sample.uniquePatientKey);
+                    if (value !== undefined) {
+                        sampleValueMap.set(sample.uniqueSampleKey, value);
+                    }
+                });
+                return sampleValueMap;
+            }
             cacheEntry.result.data.forEach(d => {
                 if ('value' in d) {
                     sampleValueMap.set(d.uniqueSampleKey, d.value || 'Unknown');
