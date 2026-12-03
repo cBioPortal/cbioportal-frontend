@@ -417,10 +417,17 @@ export class EmbeddingDeckGLVisualization extends React.Component<
             window.addEventListener('mouseup', this.endMiddlePan);
             this.setState({ isMiddlePanning: true });
         }
+    };
+
+    // Pointer events, so a finger or pen draws the lasso as well as a mouse.
+    private handlePointerDown = (event: React.PointerEvent) => {
         if (this.selectionMode === 'none') return;
-        // Only the left button draws a lasso; the others are left to the
-        // map's controller, so a middle-button drag pans in Select mode too.
-        if (event.button !== 0) return;
+        // Only the primary button and the first finger draw a lasso; the
+        // others are left to the map's controller, so a middle-button drag
+        // pans in Select mode too.
+        if (event.button !== 0 || !event.isPrimary) return;
+        // Keeps the moves coming when a drag leaves the map.
+        event.currentTarget.setPointerCapture(event.pointerId);
 
         const rect = event.currentTarget.getBoundingClientRect();
         const x = event.clientX - rect.left;
@@ -432,8 +439,9 @@ export class EmbeddingDeckGLVisualization extends React.Component<
         });
     };
 
-    private handleMouseMove = (event: React.MouseEvent) => {
+    private handlePointerMove = (event: React.PointerEvent) => {
         if (!this.state.isSelecting || this.selectionMode === 'none') return;
+        if (!event.isPrimary) return;
 
         const rect = event.currentTarget.getBoundingClientRect();
         const x = event.clientX - rect.left;
@@ -455,8 +463,9 @@ export class EmbeddingDeckGLVisualization extends React.Component<
         }));
     };
 
-    private handleMouseUp = (event: React.MouseEvent) => {
+    private handlePointerUp = (event: React.PointerEvent) => {
         if (!this.state.isSelecting || this.selectionMode === 'none') return;
+        if (!event.isPrimary) return;
 
         this.performLassoSelection();
 
@@ -466,6 +475,11 @@ export class EmbeddingDeckGLVisualization extends React.Component<
             isSelecting: false,
             selectionPath: [],
         });
+    };
+
+    private handlePointerCancel = () => {
+        if (!this.state.isSelecting) return;
+        this.setState({ isSelecting: false, selectionPath: [] });
     };
 
     /**
@@ -754,10 +768,16 @@ export class EmbeddingDeckGLVisualization extends React.Component<
                         width: '100%',
                         height: `${actualHeight}px`,
                         backgroundColor: 'white',
+                        // A finger drag draws the lasso instead of scrolling
+                        // the page.
+                        touchAction:
+                            this.selectionMode === 'lasso' ? 'none' : undefined,
                     }}
                     onMouseDown={this.handleMouseDown}
-                    onMouseMove={this.handleMouseMove}
-                    onMouseUp={this.handleMouseUp}
+                    onPointerDown={this.handlePointerDown}
+                    onPointerMove={this.handlePointerMove}
+                    onPointerUp={this.handlePointerUp}
+                    onPointerCancel={this.handlePointerCancel}
                 >
                     <DeckGL
                         ref={this.deckRef}
