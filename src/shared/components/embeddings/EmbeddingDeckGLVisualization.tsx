@@ -429,8 +429,6 @@ export class EmbeddingDeckGLVisualization extends React.Component<
         // others are left to the map's controller, so a middle-button drag
         // pans in Select mode too.
         if (event.button !== 0 || !event.isPrimary) return;
-        // Keeps the moves coming when a drag leaves the map.
-        event.currentTarget.setPointerCapture(event.pointerId);
 
         const rect = event.currentTarget.getBoundingClientRect();
         const x = event.clientX - rect.left;
