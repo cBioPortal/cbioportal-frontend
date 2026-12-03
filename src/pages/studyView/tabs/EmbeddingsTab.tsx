@@ -90,14 +90,18 @@ function mapParamName(panelIndex: number): string {
 // Shared across all panels - a single URL param, not a per-panel slot.
 const TOOLTIP_FIELDS_PARAM = 'embeddings_tooltip_fields';
 
-// Raised to the labels' capital letters, which sit above the middle of their
-// line box, so flex centring alone leaves the icons looking low.
 const TOOLBAR_ICON_STYLE: React.CSSProperties = {
     marginRight: '4px',
     fontSize: '11px',
-    position: 'relative',
-    top: '-1.5px',
+    display: 'block',
 };
+
+// Trims the label's box to its capital letters, so centring it against the
+// icon lines the icon up with the letters in any font, not with a line box
+// whose extra space above and below differs between fonts.
+const TOOLBAR_LABEL_STYLE = {
+    textBox: 'trim-both cap alphabetic',
+} as React.CSSProperties;
 
 // Splits the tab into 1-4 independent panels, each with its own map/color-by/tooltip state synced to its own URL params.
 @observer
@@ -648,7 +652,7 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
                                 className="fa-regular fa-hand"
                                 style={TOOLBAR_ICON_STYLE}
                             ></i>
-                            Pan
+                            <span style={TOOLBAR_LABEL_STYLE}>Pan</span>
                         </button>
                         <button
                             data-test="embeddings-select-button"
@@ -689,7 +693,7 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
                             >
                                 <path d="M3 8c0-3 2-5 6-5s8 2 10 6c2 4 1 8-2 10s-7 2-10 0S1 13 3 8Z" />
                             </svg>
-                            Select
+                            <span style={TOOLBAR_LABEL_STYLE}>Select</span>
                         </button>
                         <button
                             data-test="embeddings-fit-button"
@@ -713,7 +717,7 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
                                 className="fa-solid fa-expand"
                                 style={TOOLBAR_ICON_STYLE}
                             ></i>
-                            Fit
+                            <span style={TOOLBAR_LABEL_STYLE}>Fit</span>
                         </button>
                     </div>
 
