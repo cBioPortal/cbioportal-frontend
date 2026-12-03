@@ -1,5 +1,8 @@
 import { assert } from 'chai';
-import { isStudyWideResource } from './ResourceTableUtils';
+import {
+    isStudyWideResource,
+    resourceIdsInEveryStudy,
+} from './ResourceTableUtils';
 
 describe('isStudyWideResource', () => {
     it('is true when rows exist but none belong to a patient or sample', () => {
@@ -36,6 +39,38 @@ describe('isStudyWideResource', () => {
                 patientCount: 0,
                 sampleCount: 0,
             })
+        );
+    });
+});
+
+describe('resourceIdsInEveryStudy', () => {
+    const definitions = [
+        { studyId: 'brca', resourceId: 'IDC_SLIM' },
+        { studyId: 'brca', resourceId: 'IDC_OHIF_MG' },
+        { studyId: 'luad', resourceId: 'IDC_SLIM' },
+        { studyId: 'luad', resourceId: 'IDC_OHIF_CT' },
+    ];
+
+    it('keeps only the resources every study defines', () => {
+        assert.deepEqual(
+            Array.from(resourceIdsInEveryStudy(definitions, ['brca', 'luad'])),
+            ['IDC_SLIM']
+        );
+    });
+
+    it('keeps every resource of a single study', () => {
+        assert.sameMembers(
+            Array.from(resourceIdsInEveryStudy(definitions, ['brca'])),
+            ['IDC_SLIM', 'IDC_OHIF_MG']
+        );
+    });
+
+    it('keeps nothing when a queried study defines no resources', () => {
+        assert.deepEqual(
+            Array.from(
+                resourceIdsInEveryStudy(definitions, ['brca', 'luad', 'acc'])
+            ),
+            []
         );
     });
 });
