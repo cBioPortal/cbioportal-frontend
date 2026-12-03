@@ -31,7 +31,6 @@ import {
     ClinicalDataFilter,
     ClinicalDataMultiStudyFilter,
     ClinicalViolinPlotData,
-    CopyNumberSeg,
     DataFilter,
     DataFilterValue,
     DensityPlotBin,
@@ -85,6 +84,14 @@ import {
     SampleTreatmentReport,
     PatientTreatmentReport,
 } from 'cbioportal-ts-api-client';
+import {
+    buildAscnDataset,
+    parseAscnSampleAttributes,
+    parseSex,
+    AscnSampleAttributes,
+    CopyNumberSegWithAscn,
+} from './tabs/ascnSegments/AscnDataUtils';
+import { getSampleCorrectionParams } from './tabs/ascnSegments/LogRatioCorrections';
 import {
     concatMutationData,
     evaluatePutativeDriverInfo,
@@ -407,15 +414,13 @@ export type StudyViewPageTabKey =
     | StudyViewPageTabKeyEnum.CLINICAL_DATA
     | StudyViewPageTabKeyEnum.SUMMARY
     | StudyViewPageTabKeyEnum.HEATMAPS
-    | StudyViewPageTabKeyEnum.CN_SEGMENTS
-    | StudyViewPageTabKeyEnum.ASCN_SEGMENTS;
+    | StudyViewPageTabKeyEnum.CN_SEGMENTS;
 
 export enum StudyViewPageTabDescriptions {
     SUMMARY = 'Summary',
     CLINICAL_DATA = 'Clinical Data',
     HEATMAPS = 'Heatmaps',
     CN_SEGMENTS = 'CN Segments',
-    ASCN_SEGMENTS = 'ASCN',
     PLOTS = 'Plots',
     EMBEDDINGS = 'Similarity Maps',
 }
@@ -469,6 +474,7 @@ export type StudyViewURLQuery = {
     id?: string;
     studyId?: string;
     resourceUrl?: string; // for open resource tabs
+    cnSegmentsSubTab?: string;
     cancer_study_id?: string;
     filterJson?: string;
     filterAttributeId?: string;
@@ -10515,13 +10521,105 @@ export class StudyViewPageStore
         default: [],
     });
 
-    readonly cnSegments = remoteData<CopyNumberSeg[]>(
+    // Each row has the log ratio (segmentMean) and, for ASCN studies, the
+    // allele-specific fields.
+    readonly cnSegments = remoteData<CopyNumberSegWithAscn[]>(
         {
             await: () => [this.selectedSamples],
             invoke: () =>
                 fetchCopyNumberSegmentsForSamples(this.selectedSamples.result),
         },
         []
+    );
+
+    // Purity and diploid log ratio per sample, taken from the ASCN segments.
+    readonly cnCorrectionParams = remoteData(
+        {
+            await: () => [this.cnSegments],
+            invoke: async () =>
+                getSampleCorrectionParams(this.cnSegments.result!),
+        },
+        {}
+    );
+
+    // Reserved ASCN sample attributes (WGD, QC, method) plus the patient's sex.
+    readonly ascnSampleAttributes = remoteData<AscnSampleAttributes>(
+        {
+            await: () => [this.selectedSamples],
+            invoke: async () => {
+                const samples = this.selectedSamples.result;
+                if (samples.length === 0) {
+                    return {};
+                }
+                try {
+                    const [sampleData, patientData] = await Promise.all([
+                        getClient().fetchClinicalDataUsingPOST({
+                            clinicalDataType: ClinicalDataTypeEnum.SAMPLE,
+                            clinicalDataMultiStudyFilter: {
+                                attributeIds: [
+                                    'ASCN_WGD',
+                                    'ASCN_QC',
+                                    'ASCN_METHOD',
+                                ],
+                                identifiers: samples.map(s => ({
+                                    entityId: s.sampleId,
+                                    studyId: s.studyId,
+                                })),
+                            },
+                        }),
+                        getClient().fetchClinicalDataUsingPOST({
+                            clinicalDataType: ClinicalDataTypeEnum.PATIENT,
+                            clinicalDataMultiStudyFilter: {
+                                attributeIds: ['SEX', 'GENDER'],
+                                identifiers: samples.map(s => ({
+                                    entityId: s.patientId,
+                                    studyId: s.studyId,
+                                })),
+                            },
+                        }),
+                    ]);
+                    const attributes = parseAscnSampleAttributes(sampleData);
+                    const maleByPatient = new Map<string, boolean>();
+                    for (const d of patientData) {
+                        const male = parseSex(d.value);
+                        if (male !== undefined) {
+                            maleByPatient.set(d.uniquePatientKey, male);
+                        }
+                    }
+                    for (const s of samples) {
+                        const male = maleByPatient.get(s.uniquePatientKey);
+                        if (male !== undefined) {
+                            attributes[s.uniqueSampleKey] = {
+                                ...attributes[s.uniqueSampleKey],
+                                male,
+                            };
+                        }
+                    }
+                    return attributes;
+                } catch (e) {
+                    // The views fall back to inferred WGD and no QC filtering.
+                    return {};
+                }
+            },
+        },
+        {}
+    );
+
+    readonly ascnDataset = remoteData(
+        {
+            await: () => [
+                this.cnSegments,
+                this.displayedStudies,
+                this.ascnSampleAttributes,
+            ],
+            invoke: async () =>
+                buildAscnDataset(
+                    this.cnSegments.result!,
+                    this.displayedStudies.result.map(s => s.referenceGenome),
+                    this.ascnSampleAttributes.result
+                ),
+        },
+        undefined
     );
 
     readonly hasCNSegmentData = remoteData<boolean>({

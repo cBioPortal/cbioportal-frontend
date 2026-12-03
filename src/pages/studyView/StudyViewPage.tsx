@@ -29,8 +29,7 @@ import { PageLayout } from '../../shared/components/PageLayout/PageLayout';
 import IFrameLoader from '../../shared/components/iframeLoader/IFrameLoader';
 import { StudySummaryTab } from 'pages/studyView/tabs/SummaryTab';
 import StudyPageHeader from './studyPageHeader/StudyPageHeader';
-import CNSegments from './tabs/CNSegments';
-import AscnSegments from './tabs/ascnSegments/AscnSegments';
+import CNSegmentsTabs from './tabs/CNSegmentsTabs';
 import { getInternalClient } from 'shared/api/cbioportalInternalClientInstance';
 import AddChartButton from './addChartButton/AddChartButton';
 import { sleep } from '../../shared/lib/TimeUtils';
@@ -813,18 +812,10 @@ export default class StudyViewPage extends React.Component<
                                             !this.store.hasCNSegmentData.result
                                         }
                                     >
-                                        <CNSegments store={this.store} />
-                                    </MSKTab>
-                                    <MSKTab
-                                        key={4}
-                                        id={
-                                            StudyViewPageTabKeyEnum.ASCN_SEGMENTS
-                                        }
-                                        linkText={
-                                            StudyViewPageTabDescriptions.ASCN_SEGMENTS
-                                        }
-                                    >
-                                        <AscnSegments store={this.store} />
+                                        <CNSegmentsTabs
+                                            store={this.store}
+                                            urlWrapper={this.urlWrapper}
+                                        />
                                     </MSKTab>
                                     <MSKTab
                                         key={5}

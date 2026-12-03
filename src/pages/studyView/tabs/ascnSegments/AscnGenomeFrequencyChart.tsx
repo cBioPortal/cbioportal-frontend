@@ -16,9 +16,11 @@ interface IAscnGenomeFrequencyChartProps {
     height?: number;
 }
 
+const LEGEND_TITLE_HEIGHT = 18;
+const LEGEND_ROW_HEIGHT = 18;
 const MARGIN = { top: 30, bottom: 30, ...ASCN_CHART_HORIZONTAL_MARGIN };
 
-// legend order top-to-bottom, matching the reference SVGs
+// Legend order, top to bottom.
 const LEGEND_ORDER: { [mode in AscnFrequencyMode]: string[] } = {
     gain: ['AMP', 'GAIN', 'HOMDEL', 'HETLOSS'],
     loh: ['RLOH', 'CNLOH', 'HOMDEL', 'HETLOSS'],
@@ -28,8 +30,7 @@ const LEGEND_ORDER: { [mode in AscnFrequencyMode]: string[] } = {
  * Genome-wide, cohort-level copy-number frequency track: for each genomic
  * bin, the % of samples with a gain-direction call is drawn above the zero
  * line and the % with a loss-direction call is drawn below it (stacked by
- * call type). Translated from `build_mode_svg()` / the
- * `ascn_cohort_calls_frequency_*.svg` reference plots.
+ * call type).
  */
 export default class AscnGenomeFrequencyChart extends React.Component<
     IAscnGenomeFrequencyChartProps,
@@ -109,7 +110,7 @@ export default class AscnGenomeFrequencyChart extends React.Component<
         }
 
         const chrLines = layout.chromosomes.map(chr => {
-            const x = xScale(layout.chrOffsets[String(chr)]);
+            const x = xScale(layout.chrOffsets[chr]);
             return (
                 <line
                     key={`chrline-${chr}`}
@@ -124,7 +125,7 @@ export default class AscnGenomeFrequencyChart extends React.Component<
         });
 
         const chrLabels = layout.chromosomes.map(chr => {
-            const x = xScale(layout.chrMids[String(chr)]);
+            const x = xScale(layout.chrMids[chr]);
             return (
                 <text
                     key={`chrlabel-${chr}`}
@@ -154,6 +155,11 @@ export default class AscnGenomeFrequencyChart extends React.Component<
                 </text>
             </g>
         ));
+
+        // Vertically center the legend against the plot area.
+        const legendHeight =
+            LEGEND_TITLE_HEIGHT + LEGEND_ORDER[mode].length * LEGEND_ROW_HEIGHT;
+        const legendOffset = Math.max(0, (plotHeight - legendHeight) / 2);
 
         return (
             <svg width={width} height={height}>
@@ -191,9 +197,9 @@ export default class AscnGenomeFrequencyChart extends React.Component<
                     </text>
                 </g>
                 <g
-                    transform={`translate(${MARGIN.left + plotWidth + 20}, ${
-                        MARGIN.top
-                    })`}
+                    transform={`translate(${MARGIN.left +
+                        plotWidth +
+                        20}, ${MARGIN.top + legendOffset})`}
                 >
                     <text x={0} y={0} fontSize={12} fontWeight={600}>
                         CN Call
@@ -201,7 +207,8 @@ export default class AscnGenomeFrequencyChart extends React.Component<
                     {LEGEND_ORDER[mode].map((call, i) => (
                         <g
                             key={call}
-                            transform={`translate(0, ${18 + i * 18})`}
+                            transform={`translate(0, ${LEGEND_TITLE_HEIGHT +
+                                i * LEGEND_ROW_HEIGHT})`}
                         >
                             <rect
                                 x={0}

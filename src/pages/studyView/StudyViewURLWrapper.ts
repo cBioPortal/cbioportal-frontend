@@ -1,6 +1,7 @@
 import URLWrapper from '../../shared/lib/URLWrapper';
 import { StudyViewPageTabKey, StudyViewURLQuery } from './StudyViewPageStore';
 import { PagePath } from '../../shared/enums/PagePaths';
+import autobind from 'autobind-decorator';
 import { computed, makeObservable } from 'mobx';
 import { StudyViewPageTabKeyEnum } from './StudyViewPageTabs';
 import ExtendedRouterStore from '../../shared/lib/ExtendedRouterStore';
@@ -14,6 +15,7 @@ export default class StudyViewURLWrapper extends URLWrapper<
         StudyViewURLQuery,
         | 'tab'
         | 'resourceUrl'
+        | 'cnSegmentsSubTab'
         | 'plots_horz_selection'
         | 'plots_vert_selection'
         | 'plots_coloring_selection'
@@ -38,6 +40,7 @@ export default class StudyViewURLWrapper extends URLWrapper<
         super(routing, {
             tab: { isSessionProp: false },
             resourceUrl: { isSessionProp: false },
+            cnSegmentsSubTab: { isSessionProp: false },
             ...PLOTS_TAB_URL_PARAMS,
             embeddings_coloring_selection: {
                 isSessionProp: false,
@@ -82,6 +85,16 @@ export default class StudyViewURLWrapper extends URLWrapper<
             (tabInPath as StudyViewPageTabKey | undefined) ||
             StudyViewPageTabKeyEnum.SUMMARY
         );
+    }
+
+    // The sub-tab is a query param because the server only serves /study/<tab>.
+    @computed public get subTabId(): string | undefined {
+        return this.query.cnSegmentsSubTab || undefined;
+    }
+
+    @autobind
+    public setSubTab(subTab: string): void {
+        this.updateURL({ cnSegmentsSubTab: subTab });
     }
 
     public setResourceUrl(resourceUrl: string) {

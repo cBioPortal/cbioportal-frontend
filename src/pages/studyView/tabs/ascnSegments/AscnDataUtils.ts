@@ -1,38 +1,81 @@
 /**
- * Data utilities for the ASCN hackathon genome-wide visualization prototype.
- *
- * JS/TS translation of `ascn_hackathon_genomewide_viz_repro.R`: takes
- * per-sample ASCN "cncf" segmentation output (`tcn.em`/`lcn.em`/`cf.em`)
- * plus sample purity, lays segments along a concatenated genome-wide
- * x-axis, and derives (1) a per-sample CN call heatmap and (2) a
- * cohort-wide gain/loss (or LOH) frequency track binned across the genome.
- *
- * The underlying patient-derived data is never part of this repo. Instead,
- * `scripts/generate_ascn_hackathon_prototype_data.py` is run manually by a
- * developer who has access to it, producing the git-ignored
- * `shared/static-data/ascnHackathonPrototypeData.json`. `loadAscnPrototypeData()`
- * below loads that JSON if present, or returns an empty dataset otherwise
- * (fresh checkout, CI). Not wired to live study/sample data -- standalone
- * prototype tab.
+ * Data utilities for the allele-specific copy number (ASCN) genome-wide
+ * visualizations: lays segments along a concatenated genome-wide x-axis and
+ * derives a per-sample CN call heatmap and a cohort-wide gain/loss (or LOH)
+ * frequency track binned across the genome.
  */
+import { CopyNumberSeg } from 'cbioportal-ts-api-client';
+import { isGrch38 } from 'shared/lib/referenceGenomeUtils';
 
 export interface AscnSample {
-    tumorSampleId: string;
-    purity: number;
+    sampleKey: string;
+    sampleId: string;
+    // Null when the fit did not report a value (e.g. purity NA).
+    purity: number | null;
+    ploidy: number | null;
+    wgd: boolean | null;
+    male: boolean | null;
+    method: string | null;
+}
+
+export interface AscnSampleAttributes {
+    [sampleKey: string]: {
+        wgd?: boolean;
+        qcFail?: boolean;
+        male?: boolean;
+        method?: string;
+    };
+}
+
+/** Maps a patient SEX/GENDER value to male (true), female (false) or unknown. */
+export function parseSex(value: string): boolean | undefined {
+    const v = (value || '').trim().toUpperCase();
+    if (v === 'MALE' || v === 'M') {
+        return true;
+    }
+    if (v === 'FEMALE' || v === 'F') {
+        return false;
+    }
+    return undefined;
+}
+
+/** Reads the reserved ASCN_WGD (TRUE/FALSE), ASCN_QC (Pass/Fail) and
+ * ASCN_METHOD attributes. */
+export function parseAscnSampleAttributes(
+    data: {
+        uniqueSampleKey: string;
+        clinicalAttributeId: string;
+        value: string;
+    }[]
+): AscnSampleAttributes {
+    const result: AscnSampleAttributes = {};
+    for (const d of data) {
+        const value = (d.value || '').trim().toUpperCase();
+        const entry = (result[d.uniqueSampleKey] =
+            result[d.uniqueSampleKey] || {});
+        if (d.clinicalAttributeId === 'ASCN_WGD') {
+            if (value === 'TRUE' || value === 'FALSE') {
+                entry.wgd = value === 'TRUE';
+            }
+        } else if (d.clinicalAttributeId === 'ASCN_QC') {
+            entry.qcFail = value === 'FAIL';
+        } else if (d.clinicalAttributeId === 'ASCN_METHOD') {
+            if (value && value !== 'NA') {
+                entry.method = d.value.trim();
+            }
+        }
+    }
+    return result;
 }
 
 export interface AscnSegment {
-    tumorSampleId: string;
-    // String (not number) to mirror the backend's `AbstractAscnRecord.chr`
-    // field, which also allows non-autosome values (X/Y/M).
+    sampleKey: string;
     chromosome: string;
     start: number;
     end: number;
     tcn: number | null;
     mcn: number | null;
     lcn: number | null;
-    // Raw ASCN cellular fraction (cf.em). `cfRatio` (cellularFraction /
-    // sample purity) is derived once at load time -- see `loadAscnPrototypeData()`.
     cellularFraction: number | null;
     cfRatio: number | null;
     call?: string;
@@ -43,20 +86,22 @@ export interface AscnGenomeLayout {
     chrOffsets: { [chr: string]: number };
     chrMids: { [chr: string]: number };
     totalGenome: number;
-    chromosomes: number[];
+    chromosomes: string[];
 }
 
-export interface AscnPrototypeData {
+export interface AscnDataset {
     samples: AscnSample[];
     segments: AscnSegment[];
     layout: AscnGenomeLayout;
 }
 
-const CHROMOSOMES = Array.from({ length: 22 }, (_, i) => i + 1);
+const CHROMOSOMES = [
+    ...Array.from({ length: 22 }, (_, i) => String(i + 1)),
+    'X',
+];
 
-// GRCh38 autosome lengths (bp), mirroring the `chr_lengths` vector in
-// ascn_hackathon_genomewide_viz_repro.R.
-export const CHR_LENGTHS: { [chr: string]: number } = {
+// GRCh38 autosome and X lengths (bp).
+export const CHR_LENGTHS_GRCH38: { [chr: string]: number } = {
     '1': 248956422,
     '2': 242193529,
     '3': 198295559,
@@ -79,25 +124,78 @@ export const CHR_LENGTHS: { [chr: string]: number } = {
     '20': 64444167,
     '21': 46709983,
     '22': 50818468,
+    X: 156040895,
 };
 
-// String-keyed set of autosome chromosome names ("1".."22"), matching
-// `AscnSegment.chromosome`'s string type.
-export const AUTOSOME_KEYS = new Set(Object.keys(CHR_LENGTHS));
+// GRCh37/hg19 autosome and X lengths (bp).
+export const CHR_LENGTHS_GRCH37: { [chr: string]: number } = {
+    '1': 249250621,
+    '2': 243199373,
+    '3': 198022430,
+    '4': 191154276,
+    '5': 180915260,
+    '6': 171115067,
+    '7': 159138663,
+    '8': 146364022,
+    '9': 141213431,
+    '10': 135534747,
+    '11': 135006516,
+    '12': 133851895,
+    '13': 115169878,
+    '14': 107349540,
+    '15': 102531392,
+    '16': 90354753,
+    '17': 81195210,
+    '18': 78077248,
+    '19': 59128983,
+    '20': 63025520,
+    '21': 48129895,
+    '22': 51304566,
+    X: 155270560,
+};
+
+/**
+ * Chromosome lengths for a study's reference genome (the meta file's
+ * reference_genome_id). Studies default to hg19 in cBioPortal, so anything
+ * other than GRCh38/hg38 (including unknown or mixed builds) uses GRCh37.
+ */
+export function getChrLengths(
+    referenceGenomes?: (string | undefined)[]
+): { [chr: string]: number } {
+    const allGrch38 =
+        !!referenceGenomes?.length &&
+        referenceGenomes.every(g => !!g && isGrch38(g));
+    return allGrch38 ? CHR_LENGTHS_GRCH38 : CHR_LENGTHS_GRCH37;
+}
+
+// Autosome chromosome names ("1".."22").
+const AUTOSOME_KEYS = new Set(
+    Object.keys(CHR_LENGTHS_GRCH37).filter(chr => chr !== 'X')
+);
+
+// Chromosomes shown in the views: autosomes plus X (Y is not shown).
+export const CHROMOSOME_KEYS = new Set(CHROMOSOMES);
 
 // Shared left/right chart margins so both charts' genome-wide x-axes
 // (and per-chromosome gridlines) stay pixel-aligned when stacked.
 export const ASCN_CHART_HORIZONTAL_MARGIN = { left: 70, right: 150 };
 
-function buildLayout(chrLengths: { [chr: string]: number }): AscnGenomeLayout {
+export const EMPTY_ASCN_DATASET: AscnDataset = {
+    samples: [],
+    segments: [],
+    layout: buildGenomeLayout(),
+};
+
+export function buildGenomeLayout(
+    chrLengths: { [chr: string]: number } = CHR_LENGTHS_GRCH37
+): AscnGenomeLayout {
     const chrOffsets: { [chr: string]: number } = {};
     const chrMids: { [chr: string]: number } = {};
     let cumulative = 0;
     for (const chr of CHROMOSOMES) {
-        const key = String(chr);
-        const length = chrLengths[key];
-        chrOffsets[key] = cumulative;
-        chrMids[key] = cumulative + length / 2;
+        const length = chrLengths[chr];
+        chrOffsets[chr] = cumulative;
+        chrMids[chr] = cumulative + length / 2;
         cumulative += length;
     }
     return {
@@ -109,148 +207,126 @@ function buildLayout(chrLengths: { [chr: string]: number }): AscnGenomeLayout {
     };
 }
 
-interface RawAscnSegment {
-    tumorSampleId: string;
-    chromosome: string;
-    start: number;
-    end: number;
-    tcn: number | null;
-    mcn: number | null;
-    lcn: number | null;
-    cellularFraction: number | null;
-}
-
-interface AscnPrototypeDataJson {
-    samples: AscnSample[];
-    segments: RawAscnSegment[];
-}
-
-let cachedData: AscnPrototypeData | undefined;
-
 /**
- * Loads the ASCN hackathon prototype dataset from the git-ignored
- * `shared/static-data/ascnHackathonPrototypeData.json` (see
- * `scripts/generate_ascn_hackathon_prototype_data.py` to produce it
- * locally). Returns an empty dataset if that file doesn't exist (fresh
- * checkout, CI) -- callers must handle the empty case gracefully.
+ * A sample is treated as whole-genome doubled when more than half of its
+ * autosomal genome (among segments with a known major copy number) has a
+ * major copy number of at least 2, as in FACETS.
  */
-export function loadAscnPrototypeData(): AscnPrototypeData {
-    if (!cachedData) {
-        const layout = buildLayout(CHR_LENGTHS);
-        let samples: AscnSample[] = [];
-        let segments: AscnSegment[] = [];
-
-        // Rooted at the always-present `shared/static-data` directory, so
-        // the build never fails whether or not the JSON has been
-        // generated locally. Only exercised in the browser bundle --
-        // ts-jest/Node has no `require.context` support.
-        // prettier-ignore
-        const context = (require as any).context(
-            '../../../../shared/static-data',
-            false,
-            /^\.\/ascnHackathonPrototypeData\.json$/
-        );
-        const key = context
-            .keys()
-            .find((k: string) => k.endsWith('ascnHackathonPrototypeData.json'));
-
-        if (key) {
-            const json: AscnPrototypeDataJson = context(key);
-            samples = json.samples;
-            // cellularFraction and purity live on separate records
-            // (segment vs. sample); join them once here to derive cfRatio.
-            const purityByTumorOnly = new Map(
-                samples.map(s => [s.tumorSampleId, s.purity])
-            );
-            segments = json.segments.map(raw => {
-                const purity = purityByTumorOnly.get(raw.tumorSampleId);
-                const cfRatio =
-                    raw.cellularFraction !== null && purity && purity > 0
-                        ? raw.cellularFraction / purity
-                        : null;
-                return { ...raw, cfRatio };
-            });
+export function getWgdSamples(segments: AscnSegment[]): Set<string> {
+    const total: { [sampleKey: string]: number } = {};
+    const elevated: { [sampleKey: string]: number } = {};
+    for (const seg of segments) {
+        if (seg.mcn === null || !AUTOSOME_KEYS.has(seg.chromosome)) {
+            continue;
         }
-
-        cachedData = { samples, segments, layout };
+        const len = seg.end - seg.start;
+        total[seg.sampleKey] = (total[seg.sampleKey] || 0) + len;
+        if (seg.mcn >= 2) {
+            elevated[seg.sampleKey] = (elevated[seg.sampleKey] || 0) + len;
+        }
     }
-    return cachedData;
+    return new Set(
+        Object.keys(total).filter(id => (elevated[id] || 0) / total[id] > 0.5)
+    );
 }
 
-// direct (tcn, mcn, lcn) -> call lookup, used when lcn.em is known
-const CN_CALL_LOOKUP_KNOWN_LCN: { [key: string]: string } = {
-    '0|0|0': 'HOMDEL',
-    '1|1|0': 'HETLOSS',
-    '2|2|0': 'CNLOH',
-    '3|3|0': 'LOH_HIGH',
-    '4|4|0': 'LOH_HIGH',
-    '5|5|0': 'LOH_HIGH',
-    '6|6|0': 'LOH_HIGH',
-    '2|1|1': 'DIPLOID',
-    '3|2|1': 'GAIN',
-    '4|3|1': 'GAIN',
-    '5|4|1': 'AMP',
-    '6|5|1': 'AMP',
-    '7|6|1': 'AMP',
-    '4|2|2': 'AMP',
-    '5|3|2': 'AMP',
-    '6|4|2': 'AMP',
-    '7|5|2': 'AMP',
-    '8|6|2': 'AMP',
-    '6|3|3': 'AMP',
-    '7|4|3': 'AMP',
-    '8|5|3': 'AMP',
-    '9|6|3': 'AMP',
-};
+/**
+ * Base CN call for one segment. Copy state is relative to the sample's
+ * baseline (2 copies, or 4 for whole-genome doubled samples); a segment
+ * with no minor-allele copies is LOH (except on male chrX). LOH gains/amps are kept as GAIN_LOH /
+ * AMP_LOH and resolved per plotting mode by `reclassifyCall`. Without LCN
+ * only amplifications (tcn > 5) can be called.
+ */
+export function getCnCall(
+    tcn: number | null,
+    mcn: number | null,
+    wgd: boolean,
+    maleChrX: boolean = false
+): string {
+    if (tcn === null) {
+        return 'NA';
+    }
+    if (mcn === null) {
+        return tcn > 5 ? 'AMP' : 'INDETERMINATE';
+    }
+    const lcn = tcn - mcn;
+    // Male chrX is normally 1:0 (2:0 with WGD), so LOH is not called there.
+    const normalTcn = maleChrX ? (wgd ? 2 : 1) : wgd ? 4 : 2;
+    const ampAt = wgd ? 6 : 5;
+    const loh = !maleChrX && lcn === 0 && tcn > 0;
 
-// tcn-only fallback lookup, used when lcn.em (and therefore mcn.em) is NA
-const CN_CALL_LOOKUP_UNKNOWN_LCN: { [tcn: string]: string } = {
-    '0': 'HOMDEL',
-    '1': 'HETLOSS',
-    '2': 'DIPLOID',
-    '3': 'GAIN',
-    '4': 'GAIN',
-    '5': 'AMP',
-    '6': 'AMP',
-};
+    if (tcn === 0) {
+        return 'HOMDEL';
+    }
+    if (tcn >= ampAt) {
+        return loh ? 'AMP_LOH' : 'AMP';
+    }
+    if (tcn > normalTcn) {
+        return loh ? 'GAIN_LOH' : 'GAIN';
+    }
+    if (tcn < normalTcn) {
+        return loh ? 'HETLOSS' : 'LOSS';
+    }
+    return loh ? 'CNLOH' : 'DIPLOID';
+}
 
 /**
- * Assigns a discrete CN call ("HOMDEL", "HETLOSS", "DIPLOID", "CNLOH",
- * "LOH_HIGH", "GAIN", "AMP") to every segment, mirroring `assign_cn_call()`.
+ * Resolves each sample's WGD state: its ASCN_WGD attribute when provided,
+ * otherwise inferred from the segments. `flipWgd` inverts every sample.
  */
-export function assignCnCall(segments: AscnSegment[]): AscnSegment[] {
-    return segments.map(seg => {
-        let call = 'NA';
-        if (seg.tcn !== null) {
-            if (seg.lcn !== null && seg.mcn !== null) {
-                const key = `${seg.tcn}|${seg.mcn}|${seg.lcn}`;
-                call = CN_CALL_LOOKUP_KNOWN_LCN[key] || 'NA';
-            } else {
-                call = CN_CALL_LOOKUP_UNKNOWN_LCN[String(seg.tcn)] || 'NA';
-            }
+export function getWgdResolver(
+    segments: AscnSegment[],
+    samples: AscnSample[],
+    flipWgd: boolean
+): (sampleKey: string) => boolean {
+    const inferred = getWgdSamples(segments);
+    const provided = new Map<string, boolean>();
+    for (const s of samples) {
+        if (s.wgd !== null) {
+            provided.set(s.sampleKey, s.wgd);
         }
-        return { ...seg, call };
-    });
+    }
+    return key =>
+        (provided.has(key) ? provided.get(key)! : inferred.has(key)) !==
+        flipWgd;
+}
+
+/** Assigns a base CN call to every segment (see `getCnCall`). */
+export function assignCnCall(
+    segments: AscnSegment[],
+    samples: AscnSample[] = [],
+    flipWgd: boolean = false
+): AscnSegment[] {
+    const isWgd = getWgdResolver(segments, samples, flipWgd);
+    const male = new Set(samples.filter(s => s.male).map(s => s.sampleKey));
+    return segments.map(seg => ({
+        ...seg,
+        call: getCnCall(
+            seg.tcn,
+            seg.mcn,
+            isWgd(seg.sampleKey),
+            seg.chromosome === 'X' && male.has(seg.sampleKey)
+        ),
+    }));
 }
 
 /**
  * Samples whose total homozygous-deletion footprint exceeds 400 Mb are
- * treated as failed ASCN fits and excluded from the frequency plot,
- * mirroring `bad_homdel_samples` in the R script.
+ * treated as failed ASCN fits and excluded from the frequency plot.
  */
 export function getBadHomdelSamples(segments: AscnSegment[]): Set<string> {
-    const homdelMbBySample: { [tumorSampleId: string]: number } = {};
+    const homdelMbBySample: { [sampleKey: string]: number } = {};
     for (const seg of segments) {
         if (seg.tcn === 0) {
             const segLenMb = (seg.end - seg.start) / 1e6;
-            homdelMbBySample[seg.tumorSampleId] =
-                (homdelMbBySample[seg.tumorSampleId] || 0) + segLenMb;
+            homdelMbBySample[seg.sampleKey] =
+                (homdelMbBySample[seg.sampleKey] || 0) + segLenMb;
         }
     }
     const bad = new Set<string>();
-    for (const tumorSampleId of Object.keys(homdelMbBySample)) {
-        if (homdelMbBySample[tumorSampleId] > 400) {
-            bad.add(tumorSampleId);
+    for (const sampleKey of Object.keys(homdelMbBySample)) {
+        if (homdelMbBySample[sampleKey] > 400) {
+            bad.add(sampleKey);
         }
     }
     return bad;
@@ -264,8 +340,7 @@ export const FREQ_LEVELS: { [mode in AscnFrequencyMode]: string[] } = {
 };
 
 // Stacking order from the zero baseline outward (most severe call farthest
-// from zero), split by direction, mirroring the mirrored bar chart look of
-// the reference SVGs.
+// from zero), split by direction.
 export const FREQ_STACK_ORDER: {
     [mode in AscnFrequencyMode]: { loss: string[]; gain: string[] };
 } = {
@@ -295,18 +370,15 @@ export const CALL_LEGEND_ORDER: { [mode in AscnFrequencyMode]: string[] } = {
     loh: ['HOMDEL', 'HETLOSS', 'CNLOH', 'DIPLOID', 'RLOH', 'GAIN', 'AMP', 'NA'],
 };
 
-// Per-mode call heatmap title: mirrors `build_mode_svg()`'s per-mode
-// LOH_HIGH reclassification (tcn=3-6,lcn=0; gain mode splits at
-// tcn<=5 -> GAIN vs tcn>=6 -> AMP).
+// Per-mode call heatmap title: the mode decides how LOH gains/amps are shown.
 export const CALL_HEATMAP_TITLES: { [mode in AscnFrequencyMode]: string } = {
     gain:
-        'CN Call (gain-focused: tcn=2,lcn=0 → CNLOH; tcn=3-5,lcn=0 → GAIN; tcn≥6,lcn=0 → AMP)',
-    loh: 'CN Call (loh-focused: tcn=2,lcn=0 → CNLOH; tcn≥3,lcn=0 → RLOH)',
+        'CN Call (gain-focused: gains and amps with LOH are shown as GAIN / AMP)',
+    loh: 'CN Call (loh-focused: gains and amps with LOH are shown as RLOH)',
 };
 
-// Per-mode frequency track title: mirrors the `freq_levels` filter in
-// `build_mode_svg()` -- gain mode excludes CNLOH/RLOH, loh mode excludes
-// GAIN/AMP entirely.
+// Per-mode frequency track title: gain mode excludes CNLOH/RLOH, loh mode
+// excludes GAIN/AMP.
 export const FREQUENCY_CHART_TITLES: { [mode in AscnFrequencyMode]: string } = {
     gain:
         'CN Alteration Frequency (gain-focused: LOH=neutral; GAIN/AMP up, losses down)',
@@ -317,9 +389,8 @@ export const FREQUENCY_CHART_TITLES: { [mode in AscnFrequencyMode]: string } = {
 const LOSS_CALLS = new Set(['HOMDEL', 'HETLOSS']);
 
 /**
- * Reclassifies a segment's base CN call by plotting mode and cf threshold,
- * mirroring `build_mode_svg()`. Shared by the call heatmap and frequency
- * track so the two views stay in sync.
+ * Reclassifies a segment's base CN call by plotting mode and cf threshold.
+ * Shared by the call heatmap and frequency track so the two views stay in sync.
  */
 export function reclassifyCall(
     seg: AscnSegment,
@@ -327,13 +398,12 @@ export function reclassifyCall(
     cfThreshold: number
 ): string {
     let call = seg.call || 'NA';
-    if (call === 'LOH_HIGH') {
-        call =
-            mode === 'gain'
-                ? seg.tcn !== null && seg.tcn <= 5
-                    ? 'GAIN'
-                    : 'AMP'
-                : 'RLOH';
+    if (call === 'GAIN_LOH' || call === 'AMP_LOH') {
+        call = mode === 'gain' ? (call === 'AMP_LOH' ? 'AMP' : 'GAIN') : 'RLOH';
+    } else if (call === 'LOSS') {
+        call = 'HETLOSS';
+    } else if (call === 'INDETERMINATE') {
+        call = 'NA';
     }
     if (cfThreshold > 0 && seg.cfRatio !== null && seg.cfRatio < cfThreshold) {
         call = 'DIPLOID';
@@ -365,6 +435,8 @@ export interface FrequencyBinCallValue {
 export interface FrequencyBin {
     bin: number;
     xmid: number;
+    // Samples with a countable segment in this bin (the frequency denominator).
+    nSamples: number;
     values: FrequencyBinCallValue[];
 }
 
@@ -376,49 +448,59 @@ export interface FrequencyResult {
 }
 
 /**
- * Reclassifies LOH_HIGH/threshold calls per plotting mode and cf threshold,
- * then bins segments across the genome and computes, per bin and call, the
- * fraction of samples carrying that call. Mirrors `build_mode_svg()`.
+ * Bins segments (already reclassified by `reclassifySegments`) across the
+ * genome and computes, per bin and call, the fraction of samples with a
+ * segment in that bin that carry that call.
  */
 export function computeFrequencyData(
-    segmentsWithCall: AscnSegment[],
+    reclassifiedSegments: AscnSegment[],
     layout: AscnGenomeLayout,
     mode: AscnFrequencyMode,
-    cfThreshold: number,
     badHomdelSamples: Set<string>,
     nBins: number = 500
 ): FrequencyResult {
     const binSize = layout.totalGenome / nBins;
 
-    const relevantSegments = segmentsWithCall.filter(
+    const countable = reclassifiedSegments.filter(
         seg =>
-            AUTOSOME_KEYS.has(seg.chromosome) &&
-            !badHomdelSamples.has(seg.tumorSampleId)
-    );
-    const reclassified = reclassifySegments(
-        relevantSegments,
-        mode,
-        cfThreshold
+            CHROMOSOME_KEYS.has(seg.chromosome) &&
+            !badHomdelSamples.has(seg.sampleKey)
     );
 
-    const nSamples = new Set(reclassified.map(seg => seg.tumorSampleId)).size;
+    const nSamples = new Set(countable.map(seg => seg.sampleKey)).size;
 
     const freqLevels = FREQ_LEVELS[mode];
     const freqLevelSet = new Set(freqLevels);
 
-    // bin -> call -> set of tumorSampleId with that call present in that bin
+    // bin -> call -> samples with that call in that bin, and bin -> samples
+    // with any countable segment in that bin (the denominator). In LOH mode,
+    // indeterminate segments and amps without LCN are left out of both.
     const binCallSamples: Map<number, Map<string, Set<string>>> = new Map();
+    const binSamples: Map<number, Set<string>> = new Map();
 
-    for (const seg of reclassified) {
-        if (!freqLevelSet.has(seg.call!)) {
+    for (const seg of countable) {
+        if (
+            mode === 'loh' &&
+            (seg.call === 'NA' || (seg.call === 'AMP' && seg.lcn === null))
+        ) {
             continue;
         }
+        const counted = freqLevelSet.has(seg.call!);
         const offset = layout.chrOffsets[seg.chromosome];
         const xminPlot = offset + seg.start;
         const xmaxPlot = offset + seg.end;
         const binStart = Math.max(0, Math.floor(xminPlot / binSize));
         const binEnd = Math.min(nBins - 1, Math.floor(xmaxPlot / binSize));
         for (let bin = binStart; bin <= binEnd; bin++) {
+            let all = binSamples.get(bin);
+            if (!all) {
+                all = new Set();
+                binSamples.set(bin, all);
+            }
+            all.add(seg.sampleKey);
+            if (!counted) {
+                continue;
+            }
             let callMap = binCallSamples.get(bin);
             if (!callMap) {
                 callMap = new Map();
@@ -429,7 +511,7 @@ export function computeFrequencyData(
                 sampleSet = new Set();
                 callMap.set(seg.call!, sampleSet);
             }
-            sampleSet.add(seg.tumorSampleId);
+            sampleSet.add(seg.sampleKey);
         }
     }
 
@@ -437,14 +519,204 @@ export function computeFrequencyData(
     for (let bin = 0; bin < nBins; bin++) {
         const xmid = bin * binSize + binSize / 2;
         const callMap = binCallSamples.get(bin);
+        const binN = binSamples.get(bin)?.size || 0;
         const values: FrequencyBinCallValue[] = freqLevels.map(call => {
             const nWithCall = callMap?.get(call)?.size || 0;
-            const freq = nSamples > 0 ? nWithCall / nSamples : 0;
+            const freq = binN > 0 ? nWithCall / binN : 0;
             const signed = LOSS_CALLS.has(call) ? -freq : freq;
             return { call, freq, freqSigned: signed };
         });
-        bins.push({ bin, xmid, values });
+        bins.push({ bin, xmid, nSamples: binN, values });
     }
 
     return { bins, freqLevels, freqColors: FREQ_COLORS, nSamples };
+}
+
+/**
+ * With projection=DETAILED the copy-number-segment endpoints also return the
+ * allele-specific (ASCN) fields, which are null for studies without ASCN data.
+ * A row carries both the log ratio (segmentMean) and its ASCN estimates. The
+ * fields are declared here until the generated client's CopyNumberSeg type
+ * includes them.
+ */
+export type CopyNumberSegWithAscn = CopyNumberSeg & {
+    tcn?: number | null;
+    lcn?: number | null;
+    cellularFraction?: number | null;
+    purity?: number | null;
+    ploidy?: number | null;
+    dipLogR?: number | null;
+};
+
+const ASCN_FIELDS: (keyof CopyNumberSegWithAscn)[] = [
+    'tcn',
+    'lcn',
+    'cellularFraction',
+    'purity',
+    'ploidy',
+    'dipLogR',
+];
+
+/** A row has ASCN data when any of the ASCN fields is populated. */
+export function isAscnSegment(seg: CopyNumberSegWithAscn): boolean {
+    return ASCN_FIELDS.some(f => seg[f] !== null && seg[f] !== undefined);
+}
+
+export function filterAscnSegments<T extends CopyNumberSegWithAscn>(
+    segments: T[]
+): T[] {
+    return segments.filter(isAscnSegment);
+}
+
+/**
+ * Converts copy-number-segment rows into the dataset shape used by the ASCN
+ * views. Rows without ASCN data, and samples whose ASCN_QC is Fail, are
+ * ignored. Major copy number is derived as tcn - lcn, since the API does not
+ * return it. Purity and ploidy are
+ * per-sample values repeated on each row; the first non-null one is used.
+ */
+export function buildAscnDataset(
+    copyNumberSegs: CopyNumberSegWithAscn[],
+    referenceGenomes?: (string | undefined)[],
+    sampleAttributes: AscnSampleAttributes = {}
+): AscnDataset {
+    const samples = new Map<string, AscnSample>();
+    const segments: AscnSegment[] = [];
+    for (const r of filterAscnSegments(copyNumberSegs)) {
+        const sampleKey = r.uniqueSampleKey;
+        if (sampleAttributes[sampleKey]?.qcFail) {
+            continue;
+        }
+        const purity = r.purity ?? null;
+        const ploidy = r.ploidy ?? null;
+        const existing = samples.get(sampleKey);
+        if (!existing) {
+            samples.set(sampleKey, {
+                sampleKey,
+                sampleId: r.sampleId,
+                purity,
+                ploidy,
+                wgd: sampleAttributes[sampleKey]?.wgd ?? null,
+                male: sampleAttributes[sampleKey]?.male ?? null,
+                method: sampleAttributes[sampleKey]?.method ?? null,
+            });
+        } else {
+            if (existing.purity === null && purity !== null) {
+                existing.purity = purity;
+            }
+            if (existing.ploidy === null && ploidy !== null) {
+                existing.ploidy = ploidy;
+            }
+        }
+        const tcn = r.tcn ?? null;
+        const lcn = r.lcn ?? null;
+        const cellularFraction = r.cellularFraction ?? null;
+        segments.push({
+            sampleKey,
+            chromosome: r.chromosome,
+            start: r.start,
+            end: r.end,
+            tcn,
+            lcn,
+            mcn: tcn !== null && lcn !== null ? tcn - lcn : null,
+            cellularFraction,
+            cfRatio:
+                cellularFraction !== null && purity && purity > 0
+                    ? cellularFraction / purity
+                    : null,
+        });
+    }
+    return {
+        samples: Array.from(samples.values()),
+        segments,
+        layout: buildGenomeLayout(getChrLengths(referenceGenomes)),
+    };
+}
+
+export type AscnSortKey =
+    | { type: 'sampleId' }
+    | { type: 'wgd' }
+    | { type: 'purity' }
+    | { type: 'position'; chromosome: string; position: number };
+
+// Most to least altered, so right-click sorting puts the samples carrying
+// the clicked event first and samples without a segment there last.
+const CALL_SORT_ORDER = [
+    'AMP',
+    'GAIN',
+    'RLOH',
+    'CNLOH',
+    'DIPLOID',
+    'HETLOSS',
+    'HOMDEL',
+    'NA',
+];
+
+/** Maps a genome-wide x position to a chromosome and a position within it. */
+export function genomePositionToChromosome(
+    layout: AscnGenomeLayout,
+    genomePos: number
+): { chromosome: string; position: number } | undefined {
+    if (genomePos < 0 || genomePos > layout.totalGenome) {
+        return undefined;
+    }
+    for (const chr of layout.chromosomes) {
+        const offset = layout.chrOffsets[chr];
+        if (genomePos <= offset + layout.chrLengths[chr]) {
+            return { chromosome: chr, position: genomePos - offset };
+        }
+    }
+    return undefined;
+}
+
+/**
+ * Orders heatmap rows (returning sample keys): by sample ID (default), by
+ * WGD state or purity, or by each sample's call at a clicked genomic position.
+ * Samples lacking the sort value come last; ties fall back to sample ID.
+ */
+export function sortSampleIds(
+    samples: AscnSample[],
+    segments: AscnSegment[],
+    mode: AscnFrequencyMode,
+    cfThreshold: number,
+    sort: AscnSortKey,
+    isWgd: (sampleKey: string) => boolean
+): string[] {
+    const label = new Map(samples.map(s => [s.sampleKey, s.sampleId]));
+    const byId = (a: string, b: string) =>
+        label.get(a)!.localeCompare(label.get(b)!);
+    const ids = samples.map(s => s.sampleKey).sort(byId);
+    if (sort.type === 'sampleId') {
+        return ids;
+    }
+    const rank = new Map<string, number>();
+    if (sort.type === 'position') {
+        const missing = CALL_SORT_ORDER.length;
+        ids.forEach(id => rank.set(id, missing));
+        for (const seg of segments) {
+            if (
+                seg.chromosome === sort.chromosome &&
+                seg.start <= sort.position &&
+                sort.position <= seg.end
+            ) {
+                const idx = CALL_SORT_ORDER.indexOf(
+                    reclassifyCall(seg, mode, cfThreshold)
+                );
+                rank.set(seg.sampleKey, idx < 0 ? missing - 1 : idx);
+            }
+        }
+    } else {
+        for (const s of samples) {
+            const value =
+                sort.type === 'wgd'
+                    ? isWgd(s.sampleKey)
+                        ? 0
+                        : 1
+                    : s.purity === null
+                    ? null
+                    : -s.purity;
+            rank.set(s.sampleKey, value === null ? Infinity : value);
+        }
+    }
+    return ids.sort((a, b) => rank.get(a)! - rank.get(b)! || byId(a, b));
 }

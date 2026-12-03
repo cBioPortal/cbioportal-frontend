@@ -22,6 +22,11 @@ import { StudyViewPageTabKeyEnum } from 'pages/studyView/StudyViewPageTabs';
 import { StudyViewPageStore } from '../StudyViewPageStore';
 import { DownloadControlOption } from 'cbioportal-frontend-commons';
 import { getServerConfig } from 'config/config';
+import {
+    applyLogRatioCorrections,
+    hasPloidyEstimates,
+    hasPurityEstimates,
+} from './ascnSegments/LogRatioCorrections';
 
 @observer
 export default class CNSegments extends React.Component<
@@ -29,6 +34,8 @@ export default class CNSegments extends React.Component<
     {}
 > {
     @observable renderingComplete = false;
+    @observable purityCorrection = false;
+    @observable ploidyCorrection = false;
     @observable.ref segmentTrackMaxHeight: number | undefined = undefined;
     private lastSelectedLocus: string | undefined = undefined;
 
@@ -51,12 +58,29 @@ export default class CNSegments extends React.Component<
         return calcIgvTrackHeight(this.features, this.segmentTrackMaxHeight);
     }
 
-    @computed get features() {
-        const segments: CopyNumberSeg[] = this.activePromise
-            ? this.activePromise.result || []
-            : [];
+    @computed get segments(): CopyNumberSeg[] {
+        return this.activePromise ? this.activePromise.result || [] : [];
+    }
 
-        return generateSegmentFeatures(segments);
+    @computed get correctionParams() {
+        return this.props.store.cnCorrectionParams.result || {};
+    }
+
+    @computed get features() {
+        return generateSegmentFeatures(
+            applyLogRatioCorrections(this.segments, this.correctionParams, {
+                purity: this.purityCorrection,
+                ploidy: this.ploidyCorrection,
+            })
+        );
+    }
+
+    @computed get canCorrectPurity() {
+        return hasPurityEstimates(this.correctionParams);
+    }
+
+    @computed get canCorrectPloidy() {
+        return hasPloidyEstimates(this.correctionParams);
     }
 
     @computed get filename() {
@@ -157,7 +181,7 @@ export default class CNSegments extends React.Component<
                         sequential={true}
                     />
                 </LoadingIndicator>
-                <div style={{ marginBottom: 15, marginLeft: 15 }}>
+                <div style={{ marginBottom: 15 }}>
                     <span>{this.selectionInfo}</span>
                     {!this.hasNoSegmentData && (
                         <CNSegmentsDownloader
@@ -171,6 +195,34 @@ export default class CNSegments extends React.Component<
                         />
                     )}
                 </div>
+                {(this.canCorrectPurity || this.canCorrectPloidy) && (
+                    <div style={{ marginBottom: 15 }}>
+                        <div className="btn-group" role="group">
+                            {this.canCorrectPurity && (
+                                <button
+                                    type="button"
+                                    className={this.correctionButtonClass(
+                                        this.purityCorrection
+                                    )}
+                                    onClick={this.togglePurityCorrection}
+                                >
+                                    Purity correction
+                                </button>
+                            )}
+                            {this.canCorrectPloidy && (
+                                <button
+                                    type="button"
+                                    className={this.correctionButtonClass(
+                                        this.ploidyCorrection
+                                    )}
+                                    onClick={this.togglePloidyCorrection}
+                                >
+                                    Ploidy correction
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                )}
                 <div
                     style={
                         this.isHidden ||
@@ -202,6 +254,20 @@ export default class CNSegments extends React.Component<
                 </div>
             </div>
         );
+    }
+
+    @action.bound
+    private togglePurityCorrection() {
+        this.purityCorrection = !this.purityCorrection;
+    }
+
+    @action.bound
+    private togglePloidyCorrection() {
+        this.ploidyCorrection = !this.ploidyCorrection;
+    }
+
+    private correctionButtonClass(active: boolean) {
+        return `btn btn-sm ${active ? 'btn-primary' : 'btn-default'}`;
     }
 
     @action.bound
