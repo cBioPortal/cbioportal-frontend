@@ -105,7 +105,7 @@ describe('TooltipDisplay', () => {
             );
             assert.include(
                 wrapper.text(),
-                'Click the point to add more fields'
+                'Click the point to pin this tooltip'
             );
         });
 

@@ -433,7 +433,7 @@ export const TooltipDisplay: React.FC<TooltipDisplayProps> = ({
                             fontStyle: 'italic',
                         }}
                     >
-                        Click the point to add more fields
+                        Click the point to pin this tooltip
                     </div>
                 ))}
         </div>
