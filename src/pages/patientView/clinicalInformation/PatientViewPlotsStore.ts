@@ -58,6 +58,23 @@ export type ReferenceCohortMode =
     | 'cancer-type'
     | 'cancer-type-detailed';
 
+// Display order of reference cohorts, most specific first: the chart draws
+// the cohorts of each gene in this order (top to bottom, or left to right
+// with swapped axes).
+export const REFERENCE_COHORT_MODE_ORDER: ReferenceCohortMode[] = [
+    'cancer-type-detailed',
+    'cancer-type',
+    'all',
+];
+
+// One reference cohort the chart plots the patient's sample(s) against.
+export interface ReferenceCohort {
+    mode: ReferenceCohortMode;
+    // Short name for legends and tooltips, e.g. "Breast Cancer".
+    label: string;
+    sampleIds: Set<string>;
+}
+
 function togglePick(
     current: MutatedGenePick[],
     gene: MutatedGenePick
@@ -175,9 +192,12 @@ export interface MrnaTabViewSettings {
     logScale: boolean;
     violin: boolean;
     swapAxes: boolean;
-    referenceCohortMode: ReferenceCohortMode;
+    referenceCohortModes: ReferenceCohortMode[];
+    // Single-cohort setting written by earlier versions of this tab; read
+    // only when referenceCohortModes is absent.
+    referenceCohortMode?: ReferenceCohortMode;
     // The exact genes currently on the plot/table, in the order they were
-    // added — not patient-specific (unlike referenceCohortMode), so it's
+    // added — not patient-specific (unlike referenceCohortModes), so it's
     // restored as-is on the next visit regardless of which patient that is.
     // A gene that doesn't apply to that patient just won't have data (or a
     // row, once fetched), same as any other selected-but-dataless gene.
@@ -282,23 +302,29 @@ export class PatientViewPlotsStore {
             stored.mrnaTabSelections ?? MRNA_TAB_DEFAULT_SELECTIONS;
         this.selectedMrnaExpressionProfileId =
             stored.selectedMrnaExpressionProfileId;
-        this._pendingCohortMode = stored.referenceCohortMode;
+        const storedModes =
+            stored.referenceCohortModes ??
+            (stored.referenceCohortMode
+                ? [stored.referenceCohortMode]
+                : undefined);
+        if (storedModes && storedModes.length > 0) {
+            this.selectedReferenceCohortModes = storedModes;
+            this._pendingCohortModes = storedModes;
+        }
 
         reaction(
-            // Short-circuit on _pendingCohortMode so that merely constructing
+            // Short-circuit on _pendingCohortModes so that merely constructing
             // this store doesn't observe the remoteData (which would eagerly
             // kick off the patient-data fetch chain) when there is nothing
             // to apply.
             () =>
-                this._pendingCohortMode
+                this._pendingCohortModes
                     ? this.parentStore.clinicalDataForSamples.isComplete
                     : false,
             isComplete => {
-                if (isComplete && this._pendingCohortMode) {
-                    if (this._pendingCohortMode !== this.referenceCohortMode) {
-                        this.setReferenceCohortMode(this._pendingCohortMode);
-                    }
-                    this._pendingCohortMode = undefined;
+                if (isComplete && this._pendingCohortModes) {
+                    this.setReferenceCohortModes(this._pendingCohortModes);
+                    this._pendingCohortModes = undefined;
                 }
             },
             { fireImmediately: true }
@@ -317,8 +343,8 @@ export class PatientViewPlotsStore {
         );
     }
 
-    // The persisted reference-cohort mode awaiting application (see ctor).
-    private _pendingCohortMode?: ReferenceCohortMode;
+    // The persisted reference-cohort modes awaiting application (see ctor).
+    private _pendingCohortModes?: ReferenceCohortMode[];
 
     // Chart view toggles (persisted via viewSettings).
     @observable logScale: boolean = true;
@@ -358,7 +384,7 @@ export class PatientViewPlotsStore {
             logScale: this.logScale,
             violin: this.violin,
             swapAxes: this.swapAxes,
-            referenceCohortMode: this.referenceCohortMode,
+            referenceCohortModes: this.selectedReferenceCohortModes,
             mrnaTabSelections: this.mrnaTabSelections,
             selectedMrnaExpressionProfileId: this
                 .selectedMrnaExpressionProfileId,
@@ -687,47 +713,85 @@ export class PatientViewPlotsStore {
             .value();
     }
 
-    // Which radio is active for the simplified cohort selector. Derived
-    // from selectedClinicalFilters so the radios stay in sync with the
-    // underlying filter state.
-    @computed get referenceCohortMode(): ReferenceCohortMode {
-        const filters = this.selectedClinicalFilters;
-        if (
-            filters['CANCER_TYPE_DETAILED'] &&
-            filters['CANCER_TYPE_DETAILED'].length > 0
-        ) {
-            return 'cancer-type-detailed';
-        }
-        if (filters['CANCER_TYPE'] && filters['CANCER_TYPE'].length > 0) {
-            return 'cancer-type';
-        }
-        return 'all';
+    // The reference cohorts the user picked in the cohort selector. Cohorts
+    // the current patient has no value for (see availableReferenceCohortModes)
+    // are kept here, so the choice carries over to the next patient, but
+    // aren't plotted.
+    @observable.ref selectedReferenceCohortModes: ReferenceCohortMode[] = [
+        'all',
+    ];
+
+    // Cohorts that apply to the current patient/sample: "all" always, the
+    // cancer-type cohorts only when the patient's samples carry that value.
+    @computed get availableReferenceCohortModes(): ReferenceCohortMode[] {
+        return REFERENCE_COHORT_MODE_ORDER.filter(
+            mode =>
+                mode === 'all' || this.cohortModeClinicalValues(mode).length > 0
+        );
     }
 
-    @action.bound
-    setReferenceCohortMode(mode: ReferenceCohortMode) {
-        // The radio selector replaces (rather than augments) any existing
-        // filter, including mutated/CNA/SV gene picks.
-        this.selectedMutatedGenes = [];
-        this.selectedCNAGenes = [];
-        this.selectedSVGenes = [];
-        if (mode === 'all') {
-            this.selectedClinicalFilters = {};
-            return;
+    // The selected cohorts that apply to this patient, in display order.
+    // Falls back to "all" so the chart always has a reference cohort.
+    @computed get activeReferenceCohortModes(): ReferenceCohortMode[] {
+        const active = this.availableReferenceCohortModes.filter(mode =>
+            this.selectedReferenceCohortModes.includes(mode)
+        );
+        return active.length > 0 ? active : ['all'];
+    }
+
+    private cohortModeClinicalValues(mode: ReferenceCohortMode): string[] {
+        switch (mode) {
+            case 'cancer-type':
+                return this.currentSampleCancerTypes;
+            case 'cancer-type-detailed':
+                return this.currentSampleCancerTypesDetailed;
+            default:
+                return [];
         }
-        const values =
-            mode === 'cancer-type'
-                ? this.currentSampleCancerTypes
-                : this.currentSampleCancerTypesDetailed;
-        if (values.length === 0) {
-            this.selectedClinicalFilters = {};
-            return;
+    }
+
+    // Clinical filter selecting the samples of a cancer-type cohort; empty
+    // for "all".
+    private cohortModeClinicalFilters(
+        mode: ReferenceCohortMode
+    ): { [attributeId: string]: DataFilterValue[] } {
+        const values = this.cohortModeClinicalValues(mode);
+        if (mode === 'all' || values.length === 0) {
+            return {};
         }
         const attributeId =
             mode === 'cancer-type' ? 'CANCER_TYPE' : 'CANCER_TYPE_DETAILED';
-        this.selectedClinicalFilters = {
+        return {
             [attributeId]: values.map(v => ({ value: v } as DataFilterValue)),
         };
+    }
+
+    // Short cohort name, e.g. "Breast Cancer" or "All samples".
+    cohortModeLabel(mode: ReferenceCohortMode): string {
+        return mode === 'all'
+            ? 'All samples'
+            : this.cohortModeClinicalValues(mode).join(' or ');
+    }
+
+    // Replaces the reference-cohort selection. The clinical filters (which
+    // also scope the cohort mutation frequencies in the gene picker) follow
+    // the most specific active cohort, and any gene-based filters are
+    // cleared.
+    @action.bound
+    setReferenceCohortModes(modes: ReferenceCohortMode[]) {
+        const ordered =
+            modes.length > 0
+                ? REFERENCE_COHORT_MODE_ORDER.filter(m => modes.includes(m))
+                : (['all'] as ReferenceCohortMode[]);
+        if (!_.isEqual(ordered, this.selectedReferenceCohortModes)) {
+            this.selectedReferenceCohortModes = ordered;
+        }
+        this.selectedMutatedGenes = [];
+        this.selectedCNAGenes = [];
+        this.selectedSVGenes = [];
+        this.selectedClinicalFilters = this.cohortModeClinicalFilters(
+            this.activeReferenceCohortModes[0]
+        );
     }
 
     // Selected mutated / CNA / SV genes. Each list = samples with ≥1 alteration
@@ -929,41 +993,68 @@ export class PatientViewPlotsStore {
         );
     }
 
-    // Samples matching the user's filter selection. Built as a study-view
-    // filter and resolved server-side via the internal /filtered-samples
-    // endpoint. Empty when no filters are set.
-    readonly studyViewFilteredSamples = remoteData<Sample[]>(
+    // Samples of each active reference cohort, in display order: the whole
+    // study for "all", otherwise the study's samples sharing the patient's
+    // cancer type (detailed), resolved server-side.
+    readonly referenceCohortSamples = remoteData<
+        { mode: ReferenceCohortMode; samples: Sample[] }[]
+    >(
         {
             await: () => [
-                this.mutationMolecularProfile,
-                this.cnaMolecularProfile,
-                this.svMolecularProfile,
+                this.allSamplesInStudy,
+                this.parentStore.clinicalDataForSamples,
             ],
-            invoke: async () => {
-                if (!this.hasAnyFilter) {
-                    return [];
-                }
-                return internalClient.fetchFilteredSamplesUsingPOST({
-                    studyViewFilter: this.committedStudyViewFilter,
-                });
-            },
+            invoke: () =>
+                Promise.all(
+                    this.activeReferenceCohortModes.map(async mode => ({
+                        mode,
+                        samples:
+                            mode === 'all'
+                                ? this.allSamplesInStudy.result!
+                                : await internalClient.fetchFilteredSamplesUsingPOST(
+                                      {
+                                          studyViewFilter: buildStudyViewFilter(
+                                              this.parentStore.studyId,
+                                              this.cohortModeClinicalFilters(
+                                                  mode
+                                              ),
+                                              [],
+                                              [],
+                                              [],
+                                              undefined,
+                                              undefined,
+                                              undefined
+                                          ),
+                                      }
+                                  ),
+                    }))
+                ),
         },
         []
     );
 
-    // The reference cohort actually used by the box plot: the filtered set if
-    // any filters are active, otherwise the whole study.
+    @computed get referenceCohorts(): ReferenceCohort[] {
+        return this.referenceCohortSamples.result.map(({ mode, samples }) => ({
+            mode,
+            label: this.cohortModeLabel(mode),
+            sampleIds: new Set(samples.map(s => s.sampleId)),
+        }));
+    }
+
+    // Every sample in any active reference cohort. Expression data is
+    // fetched once for this set and split per cohort when plotting.
     readonly effectiveCohortSamples = remoteData<Sample[]>(
         {
-            await: () =>
-                this.hasAnyFilter
-                    ? [this.studyViewFilteredSamples]
-                    : [this.allSamplesInStudy],
+            await: () => [this.referenceCohortSamples],
             invoke: () =>
                 Promise.resolve(
-                    this.hasAnyFilter
-                        ? this.studyViewFilteredSamples.result!
-                        : this.allSamplesInStudy.result!
+                    _.uniqBy(
+                        _.flatMap(
+                            this.referenceCohortSamples.result!,
+                            c => c.samples
+                        ),
+                        s => s.sampleId
+                    )
                 ),
         },
         []
