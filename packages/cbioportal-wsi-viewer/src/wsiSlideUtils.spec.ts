@@ -172,6 +172,66 @@ describe('wsiSlideUtils read-only slide derivation', () => {
         ).toEqual(new Set(['slide-2']));
     });
 
+    it('filters pathology slides to one part by its part key', () => {
+        const unmatched = (
+            slideKey: string,
+            partKey: string,
+            block: string,
+            canServeTiles = true
+        ) =>
+            makeSlide({
+                slide_key: slideKey,
+                sample_id: null,
+                match_level: 'UNMATCHED',
+                part_key: partKey,
+                specimen_key: `unmatched::${partKey}::block:${block}`,
+                can_serve_tiles: canServeTiles,
+            });
+        const hierarchy: PatientHierarchy = {
+            patient_id: 'P-1',
+            samples: [
+                makeSample('S-1', [
+                    makeSlide({
+                        slide_key: 'matched',
+                        sample_id: 'S-1',
+                        match_level: 'PART',
+                        part_key: 'part:aaaaaaaaaaaa',
+                        specimen_key:
+                            'part::part:aaaaaaaaaaaa::block:aaaaaaaaaaaa',
+                    }),
+                ]),
+                makeSample('UNMATCHED', [
+                    unmatched('block-1', 'part:aaaaaaaaaaaa', '1'),
+                    unmatched('block-2', 'part:aaaaaaaaaaaa', '2'),
+                    unmatched('not-viewable', 'part:aaaaaaaaaaaa', '3', false),
+                    unmatched('other-part', 'part:bbbbbbbbbbbb', '1'),
+                ]),
+            ],
+        };
+
+        const partFilter = {
+            matchLevel: 'Unmatched',
+            partKey: 'part:aaaaaaaaaaaa',
+        };
+        expect(
+            getServableSlideIdsForPathologyFilterReadOnly(hierarchy, partFilter)
+        ).toEqual(new Set(['block-1', 'block-2']));
+        // The part key is part of the cache key.
+        expect(
+            getServableSlideIdsForPathologyFilterReadOnly(hierarchy, {
+                ...partFilter,
+                partKey: 'part:bbbbbbbbbbbb',
+            })
+        ).toEqual(new Set(['other-part']));
+        expect(
+            getServableSlideIdsForPathologyFilterReadOnly(hierarchy, {
+                sampleId: 'S-1',
+                matchLevel: 'PART',
+                partKey: 'part:aaaaaaaaaaaa',
+            })
+        ).toEqual(new Set(['matched']));
+    });
+
     it('matches linkouts whose source sample is represented by the unmatched group', () => {
         const hierarchy: PatientHierarchy = {
             patient_id: 'P-1',
@@ -197,6 +257,113 @@ describe('wsiSlideUtils read-only slide derivation', () => {
             })
         ).toEqual(new Set(['source-slide']));
     });
+
+    it.each([
+        ['part:0224c7f94ba8', 'part:WSI-0224-c7f9-4ba8-f4a6'],
+        ['part:WSI-0224-c7f9-4ba8-f4a6', 'part:0224c7f94ba8'],
+    ])('matches part key %p against slides keyed %p', (linkKey, partKey) => {
+        const hierarchy: PatientHierarchy = {
+            patient_id: 'P-1',
+            samples: [
+                makeSample('S-1', [
+                    makeSlide({
+                        slide_key: 'slide-1',
+                        sample_id: 'S-1',
+                        part_key: partKey,
+                    }),
+                    makeSlide({
+                        slide_key: 'slide-2',
+                        sample_id: 'S-1',
+                        part_key: 'part:WSI-0224-c7f9-4ba9-f4a6',
+                    }),
+                ]),
+            ],
+        };
+
+        expect(
+            getServableSlideIdsForPathologyFilterReadOnly(hierarchy, {
+                sampleId: 'S-1',
+                partKey: linkKey,
+            })
+        ).toEqual(new Set(['slide-1']));
+    });
+
+    it('matches a non-portal source sample to the unmatched group by part key', () => {
+        const unmatched = (slideKey: string, partKey: string) =>
+            makeSlide({
+                slide_key: slideKey,
+                sample_id: null,
+                match_level: 'PART',
+                part_key: partKey,
+                specimen_key: `part::${partKey}`,
+            });
+        const hierarchy: PatientHierarchy = {
+            patient_id: 'P-1',
+            samples: [
+                makeSample('UNMATCHED', [
+                    unmatched('source-part', 'part:aaaaaaaaaaaa'),
+                    unmatched('other-part', 'part:bbbbbbbbbbbb'),
+                ]),
+            ],
+        };
+
+        expect(
+            getServableSlideIdsForPathologyFilterReadOnly(hierarchy, {
+                sampleId: 'P-1-T01-IM5',
+                matchLevel: 'PART',
+                partKey: 'part:aaaaaaaaaaaa',
+            })
+        ).toEqual(new Set(['source-part']));
+        // A sample ID alone does not fall back to the unmatched group.
+        expect(
+            getServableSlideIdsForPathologyFilterReadOnly(hierarchy, {
+                sampleId: 'P-1-T01-IM5',
+                matchLevel: 'PART',
+            })
+        ).toEqual(new Set());
+    });
+
+    it.each([
+        [
+            'block::part:0224c7f94ba8::block:1111aaaa2222',
+            'block::part:WSI-0224-c7f9-4ba8-f4a6::block:WSI-1111-aaaa-2222-3333',
+        ],
+        [
+            'block::part:WSI-0224-c7f9-4ba8-f4a6::block:WSI-1111-aaaa-2222-3333',
+            'block::part:0224c7f94ba8::block:1111aaaa2222',
+        ],
+    ])(
+        'matches specimen key %p against slides keyed %p',
+        (linkKey, slideKey) => {
+            const hierarchy: PatientHierarchy = {
+                patient_id: 'P-1',
+                samples: [
+                    makeSample('S-1', [
+                        makeSlide({
+                            slide_key: 'slide-1',
+                            sample_id: 'S-1',
+                            match_level: 'BLOCK',
+                            specimen_key: slideKey,
+                        }),
+                        makeSlide({
+                            slide_key: 'slide-2',
+                            sample_id: 'S-1',
+                            match_level: 'BLOCK',
+                            specimen_key:
+                                'block::part:WSI-0224-c7f9-4ba9-f4a6::block:WSI-1111-aaaa-2222-3333',
+                        }),
+                    ]),
+                ],
+            };
+
+            expect(
+                getServableSlideIdsForPathologyFilterReadOnly(hierarchy, {
+                    sampleId: 'S-1',
+                    specimenKey: linkKey,
+                })
+            ).toEqual(new Set(['slide-1']));
+        }
+    );
 
     it('memoizes pathology filter results per hierarchy and filter', () => {
         const hierarchy: PatientHierarchy = {
