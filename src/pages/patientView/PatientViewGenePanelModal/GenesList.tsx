@@ -33,11 +33,14 @@ export default class GenesList extends React.Component<IGenesListProps, {}> {
     @computed get filteredGenes() {
         const { genes } = this.props.genePanel;
         if (this.filter) {
-            const regex = new RegExp(this.filter, 'i');
+            const filterLower = this.filter.toLowerCase();
             return genes.filter(
                 gene =>
-                    regex.test(gene.entrezGeneId.toString()) ||
-                    regex.test(gene.hugoGeneSymbol)
+                    gene.entrezGeneId
+                        .toString()
+                        .toLowerCase()
+                        .includes(filterLower) ||
+                    gene.hugoGeneSymbol.toLowerCase().includes(filterLower)
             );
         }
         return genes;
@@ -70,11 +73,11 @@ export default class GenesList extends React.Component<IGenesListProps, {}> {
             return [];
         }
         const rows: JSX.Element[] = [];
-        this.genesDividedToRows(filtered).forEach(row => {
-            const tdValues = row.map(gene => (
-                <td key={gene ? gene : Math.random()}>{gene}</td>
+        this.genesDividedToRows(filtered).forEach((row, rowIndex) => {
+            const tdValues = row.map((gene, colIndex) => (
+                <td key={`${rowIndex}-${colIndex}`}>{gene}</td>
             ));
-            rows.push(<tr>{tdValues}</tr>);
+            rows.push(<tr key={rowIndex}>{tdValues}</tr>);
         });
         return rows;
     }
@@ -114,8 +117,11 @@ export default class GenesList extends React.Component<IGenesListProps, {}> {
     };
 
     @computed get renderTableHeaders() {
-        const thValues = [<th>Genes</th>];
-        return thValues.concat(Array(this.columnCount - 1).fill(<th></th>));
+        const thValues = [<th key={0}>Genes</th>];
+        for (let i = 1; i < this.columnCount; i++) {
+            thValues.push(<th key={i} />);
+        }
+        return thValues;
     }
 
     render() {
