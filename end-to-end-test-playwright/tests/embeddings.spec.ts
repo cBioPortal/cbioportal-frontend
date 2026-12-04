@@ -25,6 +25,8 @@ const LEGEND_HIDE_BUTTON = '[data-test="embeddings-legend-hide-button"]';
 const STATUS_BAR = '[data-test="embeddings-status-bar"]';
 const PAN_BUTTON = '[data-test="embeddings-pan-button"]';
 const SELECT_BUTTON = '[data-test="embeddings-select-button"]';
+const FIT_BUTTON = '[data-test="embeddings-fit-button"]';
+const SELECTION_CHIP = '[data-test="embeddings-selection-chip"]';
 const CLEAR_BUTTON = '[data-test="embeddings-clear-button"]';
 const MAKE_GLOBAL_BUTTON = '[data-test="embeddings-make-global-button"]';
 const FILTER_TOGGLE = '[data-test="embeddings-filter-toggle"]';
@@ -57,6 +59,27 @@ async function gotoEmbeddings(page: Page, query = '') {
         `/study/embeddings?id=${STUDY}&featureFlags=EMBEDDINGS${query}`
     );
     await expect(page.locator(LEGEND)).toBeVisible({ timeout: 60000 });
+}
+
+// A closed loop around the middle of the map, which holds most of its points.
+async function lassoLoop(page: Page) {
+    const canvas = page.locator(`${VIZ} canvas`).first();
+    await canvas.scrollIntoViewIfNeeded();
+    const box = (await canvas.boundingBox())!;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    const r = Math.min(box.width, box.height) * 0.35;
+    return Array.from({ length: 41 }, (_, i) => {
+        const a = (i / 40) * 2 * Math.PI;
+        return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+    });
+}
+
+async function expectOneSelection(page: Page) {
+    await expect(page.locator(SELECTION_CHIP)).toHaveCount(1, {
+        timeout: 30000,
+    });
+    await expect(page.locator(STATUS_BAR)).toContainText(/Selection active/);
 }
 
 test.describe('embeddings tab interactions', () => {
@@ -316,6 +339,7 @@ test.describe('embeddings tab interactions', () => {
             await gotoEmbeddings(page);
             await expect(page.locator(PAN_BUTTON)).toBeVisible();
             await expect(page.locator(SELECT_BUTTON)).toBeVisible();
+            await expect(page.locator(FIT_BUTTON)).toBeVisible();
             await expect(page.locator(panelCountButton(1))).toBeVisible();
         });
 
@@ -428,6 +452,58 @@ test.describe('embeddings tab interactions', () => {
             );
             await expect(page.locator(LEGEND)).toContainText(/Male|Female/, {
                 timeout: 60000,
+            });
+        });
+    });
+
+    test.describe('lasso selection', () => {
+        test('a mouse drag in Select mode makes a selection', async ({
+            page,
+        }) => {
+            await gotoEmbeddings(page);
+            await page.locator(SELECT_BUTTON).click();
+            const loop = await lassoLoop(page);
+            await page.mouse.move(loop[0].x, loop[0].y);
+            await page.mouse.down();
+            for (const p of loop.slice(1)) {
+                await page.mouse.move(p.x, p.y);
+            }
+            await page.mouse.up();
+            await expectOneSelection(page);
+        });
+
+        test.describe('on a touch screen', () => {
+            test.use({ hasTouch: true });
+
+            test('a finger drag in Select mode makes a selection without scrolling the page', async ({
+                page,
+            }) => {
+                await gotoEmbeddings(page);
+                await page.locator(SELECT_BUTTON).tap();
+                const loop = await lassoLoop(page);
+                const scrollBefore = await page.evaluate(() => window.scrollY);
+
+                // Playwright has no touch-drag API; CDP sends the raw touches.
+                const cdp = await page.context().newCDPSession(page);
+                await cdp.send('Input.dispatchTouchEvent', {
+                    type: 'touchStart',
+                    touchPoints: [loop[0]],
+                });
+                for (const p of loop.slice(1)) {
+                    await cdp.send('Input.dispatchTouchEvent', {
+                        type: 'touchMove',
+                        touchPoints: [p],
+                    });
+                }
+                await cdp.send('Input.dispatchTouchEvent', {
+                    type: 'touchEnd',
+                    touchPoints: [],
+                });
+
+                await expectOneSelection(page);
+                expect(await page.evaluate(() => window.scrollY)).toBe(
+                    scrollBefore
+                );
             });
         });
     });
