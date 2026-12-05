@@ -1,6 +1,6 @@
 import { TimelineEvent, TimelineTrackSpecification } from '../types';
 import { getTrackHeight } from './helpers';
-import { tickFormatNumeral } from 'cbioportal-frontend-commons';
+import { formatValueTick } from 'cbioportal-frontend-commons';
 import _ from 'lodash';
 
 export function getTicksForLineChartAxis(track: TimelineTrackSpecification) {
@@ -8,7 +8,10 @@ export function getTicksForLineChartAxis(track: TimelineTrackSpecification) {
     const trackHeight = getTrackHeight(track);
     const rawTickValues = [range.min, (range.min + range.max) / 2, range.max];
     return rawTickValues.map(v => ({
-        label: tickFormatNumeral(v, rawTickValues),
+        // Rounded labels keep the narrow track axis uncluttered.
+        label: formatValueTick(v, undefined, rawTickValues, {
+            roundToDistinct: true,
+        }),
         offset: getLineChartYCoordinateForValue(v, track, trackHeight, range),
     }));
 }

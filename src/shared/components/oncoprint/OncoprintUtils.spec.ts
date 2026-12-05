@@ -10,13 +10,18 @@ import {
     legendColorLightBlue,
     legendColorLightRed,
     legendColorDarkRed,
+    makeDominantCategoryTrackData,
 } from './OncoprintUtils';
 import { IKeyValueMap, observable } from 'mobx';
 import _ from 'lodash';
 import { assert } from 'chai';
 import { splitHeatmapTextField } from 'shared/components/oncoprint/OncoprintUtils';
 import { ISelectOption } from 'shared/components/oncoprint/controls/OncoprintControls';
-import { IHeatmapTrackSpec, IBaseHeatmapTrackDatum } from './Oncoprint';
+import {
+    IHeatmapTrackSpec,
+    IBaseHeatmapTrackDatum,
+    CategoricalTrackDatum,
+} from './Oncoprint';
 import { IGradientAndCategoricalRuleSetParams } from 'oncoprintjs';
 import { isMutationProfile } from 'shared/lib/StoreUtils';
 import { IQueriedMergedTrackCaseData } from 'shared/model/IQueriedMergedTrackCaseData';
@@ -831,12 +836,7 @@ describe('commonPrefixLength', () => {
         assert.equal(names[2].slice(len), 'Signature10');
     });
 
-    it('supports -, ., : and whitespace as separators', () => {
-        assert.equal(
-            commonPrefixLength(['g-a', 'g-b']).toString(),
-            '2',
-            'hyphen'
-        );
+    it('supports ., : and whitespace as separators', () => {
         assert.equal(commonPrefixLength(['g.a', 'g.b']).toString(), '2', 'dot');
         assert.equal(
             commonPrefixLength(['g:a', 'g:b']).toString(),
@@ -853,6 +853,21 @@ describe('commonPrefixLength', () => {
     it('handles one string being a prefix of another', () => {
         // Shared prefix = "foo_bar", no divergence within, so no strip.
         assert.equal(commonPrefixLength(['foo_bar', 'foo_bar_baz']), 0);
+    });
+
+    it('does not treat hyphen as a separator, so entity stable IDs that embed a gene symbol before a dash are never truncated', () => {
+        // Regression test for entity stable IDs like generic assay RNA
+        // isoform IDs "TSPAN6-201_ENST00000373020.9" — the gene symbol
+        // before the dash must never be stripped away.
+        assert.equal(commonPrefixLength(['g-a', 'g-b']), 0, 'hyphen');
+        const names = [
+            'TSPAN6-201_ENST00000373020.9',
+            'TSPAN6-202_ENST00000372995.2',
+        ];
+        const len = commonPrefixLength(names);
+        assert.equal(len, 0);
+        assert.equal(names[0].slice(len), names[0]);
+        assert.equal(names[1].slice(len), names[1]);
     });
 });
 
@@ -887,5 +902,45 @@ describe('getCategoricalTrackCategoryToColor', () => {
             categoryToColor['false'],
         ].map(c => c.join(','));
         assert.equal(new Set(assigned).size, 4);
+    });
+
+    describe('makeDominantCategoryTrackData', () => {
+        const datum = (attr_val?: {
+            [category: string]: number;
+        }): CategoricalTrackDatum => ({
+            entity: 'profile',
+            profile_name: 'Profile',
+            patient: 'P1',
+            uid: 'S1',
+            attr_val_counts: attr_val || {},
+            attr_val,
+            na: attr_val ? undefined : true,
+        });
+
+        it('sets each case to its highest-valued category', () => {
+            const [result] = makeDominantCategoryTrackData(
+                [datum({ A: 0.2, B: 0.5, C: 0.3 })],
+                ['A', 'B', 'C']
+            );
+            assert.equal(result.attr_val, 'B');
+            assert.deepEqual(result.attr_val_counts, { B: 1 });
+        });
+
+        it('picks the first category on a tie', () => {
+            const [result] = makeDominantCategoryTrackData(
+                [datum({ A: 0.5, B: 0.5 })],
+                ['A', 'B']
+            );
+            assert.equal(result.attr_val, 'A');
+        });
+
+        it('leaves cases without data as NA', () => {
+            const [result] = makeDominantCategoryTrackData(
+                [datum()],
+                ['A', 'B']
+            );
+            assert.isTrue(result.na);
+            assert.isUndefined(result.attr_val);
+        });
     });
 });

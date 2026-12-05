@@ -88,6 +88,7 @@ import {
     buildCustomTabs,
     prepareCustomTabConfigurations,
 } from 'shared/lib/customTabs/customTabHelpers';
+import { isHiddenFromResourceViews } from 'shared/lib/ResourcePolicy';
 import { VirtualStudyModal } from 'pages/studyView/virtualStudy/VirtualStudyModal';
 import { PlotsTabWrapper } from 'pages/studyView/StudyViewPlotsTabWrapper';
 import { ResourceTableStore } from 'shared/components/resourceTable/ResourceTableStore';
@@ -96,7 +97,11 @@ import { ResourceViewerStore } from 'shared/components/resourceViewer/ResourceVi
 import ResourceViewerTab from 'shared/components/resourceViewer/ResourceViewerTab';
 import resourceViewerStyles from 'shared/components/resourceViewer/styles.module.scss';
 import { ResourceTableTab } from 'shared/api/resourceTableClient';
-import { isStudyWideResource } from 'shared/lib/ResourceTableUtils';
+import {
+    isStudyWideResource,
+    resourceIdsInEveryStudy,
+} from 'shared/lib/ResourceTableUtils';
+import { hasEmbeddingForStudies } from 'shared/components/embeddings/embeddingSources';
 
 export interface IStudyViewPageProps {
     routing: any;
@@ -154,7 +159,11 @@ export default class StudyViewPage extends React.Component<
     private toolbarLeftUpdater: any;
     @observable private toolbarLeft: number = 0;
 
-    private readonly resourceTableStore = new ResourceTableStore();
+    private readonly resourceTableStore = new ResourceTableStore({
+        hideResource: resourceId =>
+            isHiddenFromResourceViews(resourceId) ||
+            !this.isResourceInEveryStudy(resourceId),
+    });
     private readonly resourceTableStores = new Map<
         string,
         ResourceTableStore
@@ -360,7 +369,7 @@ export default class StudyViewPage extends React.Component<
                 this.urlWrapper.tabId ===
                     StudyViewPageTabKeyEnum.FILES_AND_LINKS
             ) {
-                const firstTab = this.resourceTableStore.tabs.result?.[0];
+                const firstTab = this.resourceTableStore.visibleTabs[0];
                 if (firstTab) {
                     this.urlWrapper.setTab(
                         getStudyViewResourceTableTabId(firstTab.resourceId)
@@ -540,32 +549,51 @@ export default class StudyViewPage extends React.Component<
         }
     }
 
+    // With several studies queried, a resource gets a tab only when every one
+    // of them has it, so one study's imaging is not offered as the cohort's.
+    @computed get resourceIdsSharedByAllStudies(): Set<string> | undefined {
+        const studies = this.store.queriedPhysicalStudyIds;
+        const definitions = this.store.resourceDefinitions;
+        if (!studies.isComplete || !definitions.isComplete) {
+            return undefined;
+        }
+        return resourceIdsInEveryStudy(definitions.result, studies.result);
+    }
+
+    private isResourceInEveryStudy(resourceId: string): boolean {
+        if ((this.store.queriedPhysicalStudyIds.result || []).length <= 1) {
+            return true;
+        }
+        return !!this.resourceIdsSharedByAllStudies?.has(resourceId);
+    }
+
+    @computed get visibleResourceDefinitions() {
+        return (this.store.resourceDefinitions.result || []).filter(
+            d => !isHiddenFromResourceViews(d.resourceId)
+        );
+    }
+
     @computed get shouldShowResources() {
         if (this.store.resourceDefinitions.isComplete) {
-            return this.store.resourceDefinitions.result.length > 0;
+            return this.visibleResourceDefinitions.length > 0;
         } else {
             return false;
         }
     }
 
     @computed get hasEmbeddingSupport() {
-        // Check if EMBEDDINGS feature flag is enabled
-        if (
-            !this.props.appStore.featureFlagStore.has(
+        // queriedPhysicalStudyIds, not studyIds: the latter holds the virtual
+        // study's own id when one is queried, which matches no map. Keep the tab
+        // while it resolves so a deep link does not land on a blank page.
+        if (!this.store.queriedPhysicalStudyIds.isComplete) {
+            return true;
+        }
+        return hasEmbeddingForStudies({
+            studyIds: this.store.queriedPhysicalStudyIds.result,
+            hasFeatureFlag: this.props.appStore.featureFlagStore.has(
                 FeatureFlagEnum.EMBEDDINGS
-            )
-        ) {
-            return false;
-        }
-
-        // Check if we have any studies
-        if (this.store.studyIds.length === 0) {
-            return false;
-        }
-
-        // Embeddings tab itself will handle checking if the remote data
-        // supports the current studies, so we just enable the tab here
-        return true;
+            ),
+        });
     }
 
     @computed get isLoading() {
@@ -710,7 +738,7 @@ export default class StudyViewPage extends React.Component<
     readonly resourceTabs = MakeMobxView({
         await: () => [this.resourceTableStore.tabs],
         render: () => {
-            const apiTabs = this.resourceTableStore.tabs.result || [];
+            const apiTabs = this.resourceTableStore.visibleTabs;
             if (apiTabs.length === 0) {
                 return [] as JSX.Element[];
             }
@@ -785,8 +813,7 @@ export default class StudyViewPage extends React.Component<
     }
 
     @computed get hasNewResourceTabs(): boolean {
-        const tabs = this.resourceTableStore.tabs.result;
-        return !!tabs && tabs.length > 0;
+        return this.resourceTableStore.visibleTabs.length > 0;
     }
 
     @computed get customTabs() {
@@ -969,10 +996,11 @@ export default class StudyViewPage extends React.Component<
                                             StudyViewPageTabKeyEnum.FILES_AND_LINKS
                                         }
                                         linkText={
-                                            this.store.resourceDefinitions
-                                                .result?.length === 1
-                                                ? this.store.resourceDefinitions
-                                                      .result[0].displayName
+                                            this.visibleResourceDefinitions
+                                                .length === 1
+                                                ? this
+                                                      .visibleResourceDefinitions[0]
+                                                      .displayName
                                                 : RESOURCES_TAB_NAME
                                         }
                                         hide={
@@ -1157,6 +1185,10 @@ export default class StudyViewPage extends React.Component<
                                                                 }
                                                                 disableGrouping={
                                                                     true
+                                                                }
+                                                                caseIdAliases={
+                                                                    this.store
+                                                                        .caseIdAliases
                                                                 }
                                                                 queriedStudies={
                                                                     this.store
