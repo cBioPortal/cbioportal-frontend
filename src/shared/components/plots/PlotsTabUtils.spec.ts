@@ -22,6 +22,7 @@ import {
     mutDriverVsVUSCategoryOrder,
     mutClonalityCategoryOrder,
     logScalePossible,
+    datumHasMutationMatching,
 } from './PlotsTabUtils';
 import { ClonalValue } from 'shared/components/mutationTable/column/clonal/ClonalColumnFormatter';
 import { Mutation, Sample, Gene } from 'cbioportal-ts-api-client';
@@ -1140,6 +1141,36 @@ describe('PlotsTabUtils', () => {
             ];
             const types = getLimitValues(data);
             assert.deepEqual(types, []);
+        });
+    });
+
+    describe('datumHasMutationMatching', () => {
+        const datum = (...proteinChanges: string[]) =>
+            ({
+                mutations: proteinChanges.map(proteinChange => ({
+                    proteinChange,
+                })),
+            } as any);
+
+        it('matches case-insensitively as a substring', () => {
+            assert.isTrue(datumHasMutationMatching(datum('V600E'), 'v600'));
+        });
+
+        it('treats * as a literal stop codon, not a regex quantifier', () => {
+            assert.isTrue(datumHasMutationMatching(datum('R213*'), 'R213*'));
+            assert.isFalse(datumHasMutationMatching(datum('R21C'), 'R213*'));
+        });
+
+        it('does not throw on regex special characters', () => {
+            for (const word of ['*', '*fs', '(', '[', '+', '?']) {
+                assert.doesNotThrow(() =>
+                    datumHasMutationMatching(datum('R213*'), word)
+                );
+            }
+        });
+
+        it('returns false for an empty search word', () => {
+            assert.isFalse(datumHasMutationMatching(datum('V600E'), ''));
         });
     });
 });
