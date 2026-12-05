@@ -241,6 +241,20 @@ export interface IPlotSampleData {
     structuralVariants: StructuralVariant[];
 }
 
+export function datumHasMutationMatching(
+    d: IPlotSampleData,
+    word: string
+): boolean {
+    // protein changes contain regex metacharacters (e.g. R213*), so match literally
+    const searchWordRegex = new RegExp(_.escapeRegExp(word), 'i');
+    return (
+        !!word &&
+        !!d.mutations.find(
+            m => !!(m.proteinChange && searchWordRegex.test(m.proteinChange))
+        )
+    );
+}
+
 export interface IThreshold1D {
     thresholdType?: '>' | '<' | undefined;
 }
