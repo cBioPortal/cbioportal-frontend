@@ -659,7 +659,7 @@ export function mergeAlterations(alterations: string | string[]) {
             .map(function(e) {
                 return Number(e);
             })
-            .sort(),
+            .sort((a, b) => a - b),
         function(position) {
             _.each(_.keys(positions[position]).sort(), function(aa) {
                 regular.push(
