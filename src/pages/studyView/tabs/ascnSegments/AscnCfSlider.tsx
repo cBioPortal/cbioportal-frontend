@@ -12,6 +12,18 @@ interface IAscnCfSliderProps {
 
 export default function AscnCfSlider(props: IAscnCfSliderProps) {
     const { label, value, onChange, disabled } = props;
+    // The slider moves freely; the view update is
+    // applied when the handle is released.
+    const [dragValue, setDragValue] = React.useState(value);
+    const latest = React.useRef(value);
+    const onDrag = (v: number) => {
+        latest.current = v;
+        setDragValue(v);
+    };
+    React.useEffect(() => {
+        latest.current = value;
+        setDragValue(value);
+    }, [value]);
     return (
         <div
             style={{
@@ -30,13 +42,14 @@ export default function AscnCfSlider(props: IAscnCfSliderProps) {
                     min={0}
                     max={1}
                     step={0.01}
-                    value={value}
-                    onChange={onChange}
+                    value={dragValue}
+                    onChange={onDrag}
+                    onChangeComplete={() => onChange(latest.current)}
                     tooltip={false}
                 />
             </div>
             <span style={{ whiteSpace: 'nowrap', minWidth: 52 }}>
-                {value === 0 ? 'all segs' : `≥ ${value.toFixed(2)}`}
+                {dragValue === 0 ? 'all segs' : `≥ ${dragValue.toFixed(2)}`}
             </span>
         </div>
     );

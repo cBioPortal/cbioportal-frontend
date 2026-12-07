@@ -81,9 +81,11 @@ export default class AscnCallHeatmap extends React.PureComponent<
         const sampleIndex: { [sampleKey: string]: number } = {};
         sampleKeys.forEach((key, i) => (sampleIndex[key] = i));
 
+        // Diploid segments are not drawn; the plot background has their color.
         const rects = segments
             .filter(
                 seg =>
+                    seg.call !== 'DIPLOID' &&
                     CHROMOSOME_KEYS.has(seg.chromosome) &&
                     sampleIndex[seg.sampleKey] !== undefined
             )
@@ -174,6 +176,13 @@ export default class AscnCallHeatmap extends React.PureComponent<
                     transform={`translate(${MARGIN.left}, ${MARGIN.top +
                         plotOffset})`}
                 >
+                    <rect
+                        x={0}
+                        y={0}
+                        width={plotWidth}
+                        height={plotHeight}
+                        fill={CALL_COLORS.DIPLOID}
+                    />
                     {rects}
                     {chrLines}
                     {sampleRowLabels}

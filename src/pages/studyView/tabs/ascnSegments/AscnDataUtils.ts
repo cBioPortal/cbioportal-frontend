@@ -470,59 +470,68 @@ export function computeFrequencyData(
     const nSamples = new Set(countable.map(seg => seg.sampleKey)).size;
 
     const freqLevels = FREQ_LEVELS[mode];
-    const freqLevelSet = new Set(freqLevels);
+    const levelIndex = new Map(freqLevels.map((call, i) => [call, i]));
 
-    // bin -> call -> samples with that call in that bin, and bin -> samples
-    // with any countable segment in that bin (the denominator). In LOH mode,
-    // indeterminate segments and amps without LCN are left out of both.
-    const binCallSamples: Map<number, Map<string, Set<string>>> = new Map();
-    const binSamples: Map<number, Set<string>> = new Map();
-
+    // Per-bin counts of samples with any countable segment (the denominator)
+    // and with each call. A sample's segments are processed together, with
+    // stamps marking the bins it already counted. In LOH mode, indeterminate
+    // segments and amps without LCN are left out of both.
+    const segmentsBySample = new Map<string, AscnSegment[]>();
     for (const seg of countable) {
-        if (
-            mode === 'loh' &&
-            (seg.call === 'NA' || (seg.call === 'AMP' && seg.lcn === null))
-        ) {
-            continue;
-        }
-        const counted = freqLevelSet.has(seg.call!);
-        const offset = layout.chrOffsets[seg.chromosome];
-        const xminPlot = offset + seg.start;
-        const xmaxPlot = offset + seg.end;
-        const binStart = Math.max(0, Math.floor(xminPlot / binSize));
-        const binEnd = Math.min(nBins - 1, Math.floor(xmaxPlot / binSize));
-        for (let bin = binStart; bin <= binEnd; bin++) {
-            let all = binSamples.get(bin);
-            if (!all) {
-                all = new Set();
-                binSamples.set(bin, all);
-            }
-            all.add(seg.sampleKey);
-            if (!counted) {
-                continue;
-            }
-            let callMap = binCallSamples.get(bin);
-            if (!callMap) {
-                callMap = new Map();
-                binCallSamples.set(bin, callMap);
-            }
-            let sampleSet = callMap.get(seg.call!);
-            if (!sampleSet) {
-                sampleSet = new Set();
-                callMap.set(seg.call!, sampleSet);
-            }
-            sampleSet.add(seg.sampleKey);
+        const list = segmentsBySample.get(seg.sampleKey);
+        if (list) {
+            list.push(seg);
+        } else {
+            segmentsBySample.set(seg.sampleKey, [seg]);
         }
     }
+    const binTotals = new Int32Array(nBins);
+    const totalStamp = new Int32Array(nBins).fill(-1);
+    const callCounts = freqLevels.map(() => new Int32Array(nBins));
+    const callStamp = freqLevels.map(() => new Int32Array(nBins).fill(-1));
+
+    let sampleIndex = 0;
+    segmentsBySample.forEach(sampleSegments => {
+        for (const seg of sampleSegments) {
+            if (
+                mode === 'loh' &&
+                (seg.call === 'NA' || (seg.call === 'AMP' && seg.lcn === null))
+            ) {
+                continue;
+            }
+            const level = levelIndex.get(seg.call!);
+            const offset = layout.chrOffsets[seg.chromosome];
+            const binStart = Math.max(
+                0,
+                Math.floor((offset + seg.start) / binSize)
+            );
+            const binEnd = Math.min(
+                nBins - 1,
+                Math.floor((offset + seg.end) / binSize)
+            );
+            for (let bin = binStart; bin <= binEnd; bin++) {
+                if (totalStamp[bin] !== sampleIndex) {
+                    totalStamp[bin] = sampleIndex;
+                    binTotals[bin]++;
+                }
+                if (
+                    level !== undefined &&
+                    callStamp[level][bin] !== sampleIndex
+                ) {
+                    callStamp[level][bin] = sampleIndex;
+                    callCounts[level][bin]++;
+                }
+            }
+        }
+        sampleIndex++;
+    });
 
     const bins: FrequencyBin[] = [];
     for (let bin = 0; bin < nBins; bin++) {
         const xmid = bin * binSize + binSize / 2;
-        const callMap = binCallSamples.get(bin);
-        const binN = binSamples.get(bin)?.size || 0;
-        const values: FrequencyBinCallValue[] = freqLevels.map(call => {
-            const nWithCall = callMap?.get(call)?.size || 0;
-            const freq = binN > 0 ? nWithCall / binN : 0;
+        const binN = binTotals[bin];
+        const values: FrequencyBinCallValue[] = freqLevels.map((call, i) => {
+            const freq = binN > 0 ? callCounts[i][bin] / binN : 0;
             const signed = LOSS_CALLS.has(call) ? -freq : freq;
             return { call, freq, freqSigned: signed };
         });

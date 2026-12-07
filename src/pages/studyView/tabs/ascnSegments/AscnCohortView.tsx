@@ -339,7 +339,16 @@ export default class AscnCohortView extends React.Component<
                         {this.cfFilterLabel} | chromosomes 1-22, X
                     </div>
 
-                    <div style={{ marginBottom: 15, overflowX: 'auto' }}>
+                    <div
+                        style={{
+                            marginBottom: 15,
+                            marginLeft: -15,
+                            marginRight: -15,
+                            paddingLeft: 15,
+                            overflow: 'auto',
+                            maxHeight: WindowStore.size.height * 0.7,
+                        }}
+                    >
                         <AscnCallHeatmap
                             segments={this.displayedSegments}
                             layout={this.ascnData.layout}
