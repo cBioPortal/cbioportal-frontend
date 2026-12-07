@@ -234,7 +234,23 @@ function bindToDOMEvents(store: TimelineStore, refs: any) {
     const resize = function() {
         store.viewPortWidth = jQuery(refs.timelineViewPort.current).width()!;
     };
-    jQuery(window).on('resize', resize);
+    // The viewport can narrow without a window resize, e.g. when the host
+    // page docks a panel beside its content. Typed locally because this
+    // package's TypeScript predates ResizeObserver in lib.dom.
+    type SizeObserver = {
+        observe(target: Element): void;
+        disconnect(): void;
+    };
+    const ResizeObserverCtor:
+        | (new (callback: () => void) => SizeObserver)
+        | undefined = (window as any).ResizeObserver;
+    let resizeObserver: SizeObserver | undefined;
+    if (refs.timelineViewPort.current && ResizeObserverCtor) {
+        resizeObserver = new ResizeObserverCtor(resize);
+        resizeObserver.observe(refs.timelineViewPort.current);
+    } else {
+        jQuery(window).on('resize', resize);
+    }
 
     const mouseleave = function() {
         store.removeAllTooltips();
@@ -242,6 +258,7 @@ function bindToDOMEvents(store: TimelineStore, refs: any) {
     jQuery('body').on('mouseleave', mouseleave);
 
     return function() {
+        resizeObserver?.disconnect();
         jQuery(window).off('resize', resize);
         jQuery('body').off('mouseleave', mouseleave);
         jQuery(document).off('keydown', keydown);

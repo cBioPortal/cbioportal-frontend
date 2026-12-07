@@ -14,10 +14,13 @@
     box-sizing: content-box;
 }
 
-/** Full-viewport drag cage — panel cannot be dragged completely off-screen. */
+/** Full-viewport drag cage — panel cannot be dragged completely off-screen.
+ * Its right edge stops at the docked chat sidebar, whose width the sidebar
+ * publishes as --chat-sidebar-reserved-width. */
 .structure-viewer-drag-portal {
     position: fixed;
     inset: 0;
+    right: var(--chat-sidebar-reserved-width, 0px);
     pointer-events: none;
     z-index: 100;
     overflow: hidden;

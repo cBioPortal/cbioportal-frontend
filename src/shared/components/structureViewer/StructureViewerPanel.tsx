@@ -87,6 +87,7 @@ import {
 
 import styles from './structureViewer.module.scss';
 import { getServerConfig } from 'config/config';
+import WindowStore from 'shared/components/window/WindowStore';
 
 export interface IStructureViewerPanelProps extends IProteinImpactTypeColors {
     pdbChainDataStore: ILazyMobXTableApplicationDataStore<IPdbChain>;
@@ -189,6 +190,7 @@ export default class StructureViewerPanel extends React.Component<
     private _dragPanelRef: HTMLDivElement | null = null;
     private _externalSelectionReactionDisposer: IReactionDisposer | undefined;
     private _structureSourceReactionDisposer: IReactionDisposer | undefined;
+    private _pageWidthReactionDisposer: IReactionDisposer | undefined;
 
     constructor(props: IStructureViewerPanelProps) {
         super(props);
@@ -246,6 +248,13 @@ export default class StructureViewerPanel extends React.Component<
         window.addEventListener('resize', this.handleDragLayoutChange);
         this.scheduleDragBoundsRefresh();
 
+        // The drag cage also narrows when the page gives up room on its
+        // right (the docked chat sidebar), which fires no window resize.
+        this._pageWidthReactionDisposer = reaction(
+            () => WindowStore.size.width,
+            () => this.scheduleDragBoundsRefresh()
+        );
+
         // Selecting a mutation elsewhere (e.g. clicking a lollipop in the 2D
         // plot, or a mutation table row) writes to the same shared
         // mutationDataStore the 3D view reads for highlighting. Mirror that
@@ -289,6 +298,10 @@ export default class StructureViewerPanel extends React.Component<
         if (this._structureSourceReactionDisposer) {
             this._structureSourceReactionDisposer();
         }
+
+        if (this._pageWidthReactionDisposer) {
+            this._pageWidthReactionDisposer();
+        }
     }
 
     public componentDidUpdate(prevProps: IStructureViewerPanelProps) {
@@ -312,8 +325,9 @@ export default class StructureViewerPanel extends React.Component<
             return { width: 1920, height: 1080 };
         }
 
+        // The width the page has, which leaves out the docked chat sidebar.
         return {
-            width: window.innerWidth,
+            width: WindowStore.size.width,
             height: window.innerHeight,
         };
     }

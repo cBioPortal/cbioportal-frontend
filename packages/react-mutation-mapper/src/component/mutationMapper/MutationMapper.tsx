@@ -249,7 +249,7 @@ export default class MutationMapper<
             : new MutationAlignerCache(this.props.mutationAlignerUrlTemplate);
     }
 
-    protected getWindowWrapper() {
+    protected getWindowWrapper(): { size: { width: number; height: number } } {
         return this.props.windowWrapper
             ? this.props.windowWrapper!
             : getDefaultWindowInstance();
