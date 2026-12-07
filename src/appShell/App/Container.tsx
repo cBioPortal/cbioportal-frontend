@@ -173,7 +173,9 @@ export default class Container extends React.Component<IContainerProps, {}> {
                                 className="sr-only"
                             ></div>
                         </div>
-                        <ChatSidebar />
+                        {getServerConfig().chat_sidebar_enabled && (
+                            <ChatSidebar />
+                        )}
                     </div>
                 </ErrorBoundary>
             </AppContext.Provider>
