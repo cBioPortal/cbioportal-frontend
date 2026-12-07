@@ -1,7 +1,15 @@
 import * as React from 'react';
 import { observer } from 'mobx-react';
-import { observable, makeObservable, action } from 'mobx';
+import {
+    observable,
+    makeObservable,
+    action,
+    computed,
+    reaction,
+    IReactionDisposer,
+} from 'mobx';
 import { getLoadConfig } from 'config/config';
+import WindowStore from 'shared/components/window/WindowStore';
 import { getChatServerBase, getChatOrigin } from './chatServerBase';
 import { goToPage, normalizeBasePath } from './navigateTool';
 import { PortalWebMcp } from './portalWebMcp';
@@ -15,6 +23,7 @@ import {
     clampChatSidebarWidth,
     DEFAULT_CHAT_SIDEBAR_WIDTH,
     MIN_CHAT_SIDEBAR_WIDTH,
+    RAIL_CHAT_SIDEBAR_WIDTH,
     readStoredChatSidebarWidth,
 } from './chatSidebarWidth';
 import './ChatSidebar.scss';
@@ -52,16 +61,42 @@ export default class ChatSidebar extends React.Component<{}, {}> {
     );
     @observable resizing = false;
 
-    constructor(props: {}) {
-        super(props);
-        makeObservable(this);
-    }
-
     private iframeRef = React.createRef<HTMLIFrameElement>();
     private webMcp = new PortalWebMcp();
     private pageEvents = new PageEventPublisher();
     private resizeStartX = 0;
     private resizeStartWidth = DEFAULT_CHAT_SIDEBAR_WIDTH;
+    private disposeReservedWidthReaction: IReactionDisposer | undefined;
+
+    constructor(props: {}) {
+        super(props);
+        makeObservable(this);
+    }
+
+    // The room the page leaves free on its right for the panel. It holds
+    // still during a drag, so heavy pages (oncoprint, study view grid) lay
+    // out once on release rather than on every pointer move. The rail's
+    // hover growth overlays the page.
+    @computed get reservedWidth(): number {
+        switch (this.mode) {
+            case 'expanded':
+                return this.resizing ? this.resizeStartWidth : this.width;
+            case 'rail':
+                return RAIL_CHAT_SIDEBAR_WIDTH;
+            default:
+                return 0;
+        }
+    }
+
+    // WindowStore drives the pages that size themselves in JS; the CSS
+    // variable and class drive the page margin, the relaxed page min-width
+    // and the toast offset in ChatSidebar.scss.
+    private publishReservedWidth(width: number) {
+        WindowStore.setReservedRightWidth(width);
+        const root = document.documentElement;
+        root.style.setProperty('--chat-sidebar-reserved-width', `${width}px`);
+        root.classList.toggle('chat-sidebar-docked', width > 0);
+    }
 
     private get maximumWidth() {
         return window.innerWidth;
@@ -113,6 +148,12 @@ export default class ChatSidebar extends React.Component<{}, {}> {
         window.addEventListener('message', this.onMessage);
         window.addEventListener('resize', this.onWindowResize);
         this.onWindowResize();
+        // Runs before the first paint, so the page never shows at full width.
+        this.disposeReservedWidthReaction = reaction(
+            () => this.reservedWidth,
+            width => this.publishReservedWidth(width),
+            { fireImmediately: true }
+        );
         // Also registers go_to_page as a native WebMCP tool where supported;
         // no-op otherwise.
         this.webMcp.start();
@@ -122,6 +163,8 @@ export default class ChatSidebar extends React.Component<{}, {}> {
         window.removeEventListener('message', this.onMessage);
         window.removeEventListener('resize', this.onWindowResize);
         document.body.classList.remove('chat-sidebar-resizing');
+        this.disposeReservedWidthReaction?.();
+        this.publishReservedWidth(0);
         this.webMcp.stop();
         this.pageEvents.stop();
     }

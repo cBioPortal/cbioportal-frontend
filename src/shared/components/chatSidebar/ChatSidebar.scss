@@ -30,6 +30,27 @@
     box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
 }
 
+/* The page sits beside the panel rather than under it: ChatSidebar.tsx sets
+ * --chat-sidebar-reserved-width to the panel's width (0 when hidden), and
+ * Container.tsx wraps the page in .appMainColumn. */
+.appMainColumn {
+    margin-right: var(--chat-sidebar-reserved-width, 0px);
+}
+
+/* The page's usual 1200px minimum would leave no room for the panel on a
+ * laptop screen. Below 800px the page scrolls sideways in its column. */
+html.chat-sidebar-docked .contentWidth {
+    min-width: 800px;
+}
+
+/* Toasts are fixed to the viewport; keep them clear of the panel. The html
+ * prefix outranks react-toastify's own stylesheet, which loads later. */
+html .Toastify__toast-container--top-right {
+    right: calc(var(--chat-sidebar-reserved-width, 0px) + 1em);
+}
+
+/* z-index 100: above sticky page content such as table headers (10), below
+ * dropdowns, modals, tooltips and toasts (1000+). */
 .chat-sidebar-panel {
     position: fixed;
     top: 0;
@@ -38,21 +59,18 @@
     max-width: 100vw;
     background: #fff;
     border-left: 1px solid #e5e5e7;
-    /* Two layers: a tight contact shadow to separate the edge from the page,
-     * and a wide ambient one so the panel reads as floating above content. */
-    box-shadow: -1px 0 2px rgba(0, 0, 0, 0.06), -8px 0 24px rgba(0, 0, 0, 0.12);
-    z-index: 10000;
+    box-shadow: -1px 0 2px rgba(0, 0, 0, 0.06);
+    z-index: 100;
     display: flex;
     flex-direction: column;
 }
 
-/* Always-visible strip: the wide ambient shadow would weigh too much on the
- * page's edge, so only the contact shadow is kept. It widens a little on
- * hover, hinting that a click opens it. Hovering the iframe counts as
- * hovering the panel, so this works although the rail is drawn inside it. */
+/* Always-visible strip. It widens a little on hover, overlaying the page,
+ * hinting that a click opens it. Hovering the iframe counts as hovering the
+ * panel, so this works although the rail is drawn inside it. The width
+ * matches RAIL_CHAT_SIDEBAR_WIDTH in chatSidebarWidth.ts. */
 .chat-sidebar-panel-rail {
     width: 48px;
-    box-shadow: -1px 0 2px rgba(0, 0, 0, 0.06);
     transition: width 0.15s ease;
 }
 

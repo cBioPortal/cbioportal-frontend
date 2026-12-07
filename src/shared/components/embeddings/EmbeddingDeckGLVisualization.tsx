@@ -44,6 +44,7 @@ export class EmbeddingDeckGLVisualization extends React.Component<
     // recreated only when isSelecting flips.
     private cachedView?: OrthographicView;
     private cachedViewIsSelecting?: boolean;
+    private resizeObserver: ResizeObserver | undefined;
 
     constructor(props: EmbeddingVisualizationProps) {
         super(props);
@@ -61,7 +62,17 @@ export class EmbeddingDeckGLVisualization extends React.Component<
 
     componentDidMount() {
         this.measureContainer();
-        window.addEventListener('resize', this.measureContainer);
+        // The container narrows without a window resize too, e.g. when the
+        // chat sidebar docks beside the page.
+        if (
+            this.containerRef.current &&
+            typeof ResizeObserver !== 'undefined'
+        ) {
+            this.resizeObserver = new ResizeObserver(this.measureContainer);
+            this.resizeObserver.observe(this.containerRef.current);
+        } else {
+            window.addEventListener('resize', this.measureContainer);
+        }
         window.addEventListener('keydown', this.handleKeyDown);
     }
 
@@ -88,6 +99,7 @@ export class EmbeddingDeckGLVisualization extends React.Component<
     }
 
     componentWillUnmount() {
+        this.resizeObserver?.disconnect();
         window.removeEventListener('resize', this.measureContainer);
         window.removeEventListener('keydown', this.handleKeyDown);
     }

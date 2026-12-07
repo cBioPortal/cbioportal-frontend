@@ -1,5 +1,7 @@
 export const DEFAULT_CHAT_SIDEBAR_WIDTH = 400;
 export const MIN_CHAT_SIDEBAR_WIDTH = 320;
+// Keep in step with `.chat-sidebar-panel-rail` in ChatSidebar.scss.
+export const RAIL_CHAT_SIDEBAR_WIDTH = 48;
 
 export function clampChatSidebarWidth(
     width: number,
