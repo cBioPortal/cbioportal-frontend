@@ -1,6 +1,6 @@
 import * as React from 'react';
 import _ from 'lodash';
-import { observer } from 'mobx-react';
+import { observer, Observer } from 'mobx-react';
 import { action, computed, makeObservable, observable } from 'mobx';
 import {
     VictoryArea,
@@ -2936,6 +2936,12 @@ export default class MrnaTabContent extends React.Component<
     }
 
     private renderGeneSetsButton(): JSX.Element {
+        return <Observer>{this.renderGeneSetsPopover}</Observer>;
+    }
+
+    // Rendered inside its own Observer so opening/closing the popover
+    // re-renders only the popover, not the chart and table around it.
+    private renderGeneSetsPopover = (): JSX.Element => {
         const overlay = (
             <div style={{ padding: 6 }}>
                 <GenesSelection
@@ -2981,7 +2987,7 @@ export default class MrnaTabContent extends React.Component<
                 <button className="btn btn-default btn-sm">Select genes</button>
             </DefaultTooltip>
         );
-    }
+    };
 
     // Banner shown when the user has selected more genes than the chart can
     // draw. The chart plots the first MAX_PLOT_GENES; this explains the rest
