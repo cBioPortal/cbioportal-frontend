@@ -23,6 +23,7 @@ export function buildWsiViewerConfig(): WsiViewerConfig {
         // Slides are authorized by the portal session, so an expired session
         // signs in again the way the portal's own 401s do.
         onSessionExpired: redirectToLogin,
+        imageNotice: getServerConfig().wsi_image_notice || undefined,
     };
 }
 

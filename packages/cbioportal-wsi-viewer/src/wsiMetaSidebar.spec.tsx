@@ -4,7 +4,9 @@
 import * as React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import {
+    splitImageNotice,
     WsiMetaSidebar,
+    wsiImageNoticeDismissedKey,
     wsiSidebarSectionCollapsedKey,
     wsiSidebarSectionExpandedKey,
 } from './wsiMetaSidebar';
@@ -200,5 +202,139 @@ describe('WsiMetaSidebar clinical show more', () => {
         const renderer = renderSidebar(rows.filter(row => row.more));
         expect(json(renderer)).toContain('—');
         expect(json(renderer)).toContain('Show 2 more');
+    });
+});
+
+describe('WsiMetaSidebar image notice', () => {
+    function json(imageNotice?: string): string {
+        return JSON.stringify(
+            TestRenderer.create(
+                <WsiMetaSidebar
+                    width={300}
+                    showImageProperties={false}
+                    wsiRows={[]}
+                    showPathology={false}
+                    pathRows={[]}
+                    imageNotice={imageNotice}
+                />
+            ).toJSON()
+        );
+    }
+
+    it('shows the notice under the Details header, before the sections', () => {
+        const out = json(
+            'Images courtesy of MSK Pathology and Laboratory Medicine. Research use requires collaboration with the Department.'
+        );
+        expect(out).toContain('wsi-image-notice');
+        expect(out).toContain('Research use requires collaboration');
+        expect(out.indexOf('"Details"')).toBeLessThan(
+            out.indexOf('wsi-image-notice')
+        );
+        expect(out.indexOf('wsi-image-notice')).toBeLessThan(
+            out.indexOf('"Image properties"')
+        );
+    });
+
+    it('shows nothing when unset or blank', () => {
+        expect(json(undefined)).not.toContain('wsi-image-notice');
+        expect(json('   ')).not.toContain('wsi-image-notice');
+    });
+    it('puts the first sentence in bold', () => {
+        const renderer = TestRenderer.create(
+            <WsiMetaSidebar
+                width={300}
+                showImageProperties={false}
+                wsiRows={[]}
+                showPathology={false}
+                pathRows={[]}
+                imageNotice="Pathology images are available to MSK investigators only. Please engage the Department."
+            />
+        );
+        const strong = renderer.root.findByType('strong');
+        expect(strong.children).toEqual([
+            'Pathology images are available to MSK investigators only.',
+        ]);
+        expect(JSON.stringify(renderer.toJSON())).toContain(
+            'Please engage the Department.'
+        );
+    });
+});
+
+describe('WsiMetaSidebar image notice dismissal', () => {
+    beforeEach(() => window.localStorage.clear());
+
+    function sidebar(imageNotice: string) {
+        return (
+            <WsiMetaSidebar
+                width={300}
+                showImageProperties={false}
+                wsiRows={[]}
+                showPathology={false}
+                pathRows={[]}
+                imageNotice={imageNotice}
+            />
+        );
+    }
+    const has = (r: TestRenderer.ReactTestRenderer, id: string) =>
+        r.root.findAll(
+            n => n.props['data-testid'] === id && typeof n.type === 'string'
+        ).length > 0;
+
+    it('hides the notice behind a link that reopens it, remembered per text', () => {
+        let r!: TestRenderer.ReactTestRenderer;
+        act(() => {
+            r = TestRenderer.create(sidebar('Terms A. More.'));
+        });
+        expect(has(r, 'wsi-image-notice')).toBe(true);
+        act(() => {
+            r.root
+                .findByProps({ 'data-testid': 'wsi-image-notice-dismiss' })
+                .props.onClick();
+        });
+        expect(has(r, 'wsi-image-notice')).toBe(false);
+        expect(has(r, 'wsi-image-notice-show')).toBe(true);
+
+        // Remembered on the next render of the same text ...
+        let again!: TestRenderer.ReactTestRenderer;
+        act(() => {
+            again = TestRenderer.create(sidebar('Terms A. More.'));
+        });
+        expect(has(again, 'wsi-image-notice')).toBe(false);
+        // ... but new wording shows again.
+        let changed!: TestRenderer.ReactTestRenderer;
+        act(() => {
+            changed = TestRenderer.create(sidebar('Terms B. More.'));
+        });
+        expect(has(changed, 'wsi-image-notice')).toBe(true);
+
+        act(() => {
+            again.root
+                .findByProps({ 'data-testid': 'wsi-image-notice-show' })
+                .props.onClick();
+        });
+        expect(has(again, 'wsi-image-notice')).toBe(true);
+    });
+
+    it('keys the dismissal to the wording', () => {
+        expect(wsiImageNoticeDismissedKey('a')).toBe(
+            wsiImageNoticeDismissedKey('a')
+        );
+        expect(wsiImageNoticeDismissedKey('a')).not.toBe(
+            wsiImageNoticeDismissedKey('b')
+        );
+    });
+});
+
+describe('splitImageNotice', () => {
+    it('splits off the first sentence', () => {
+        expect(splitImageNotice('One. Two. Three.')).toEqual([
+            'One.',
+            'Two. Three.',
+        ]);
+        expect(splitImageNotice('Only one sentence.')).toEqual([
+            'Only one sentence.',
+            '',
+        ]);
+        expect(splitImageNotice('No end mark')).toEqual(['No end mark', '']);
     });
 });

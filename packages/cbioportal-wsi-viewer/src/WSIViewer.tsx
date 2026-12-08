@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { getWsiViewerRuntime } from './wsiViewerConfig';
 import { observer } from 'mobx-react';
 import { observable, action, computed, makeObservable } from 'mobx';
 import { DefaultTooltip } from 'cbioportal-frontend-commons';
@@ -1189,6 +1190,7 @@ export default class WSIViewer extends React.Component<WsiViewerProps, {}> {
                         {/* Right metadata sidebar */}
                         <WsiMetaSidebar
                             width={this.sidebarWidth}
+                            imageNotice={getWsiViewerRuntime().imageNotice}
                             showImageProperties={
                                 !!this.viewerState.selectedMeta
                             }

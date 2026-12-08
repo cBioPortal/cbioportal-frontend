@@ -27,6 +27,11 @@ export interface WsiViewerConfig {
      * error that asks for a page reload.
      */
     onSessionExpired?: () => void;
+    /**
+     * The deployment's terms for the images (e.g. who may use them), shown in
+     * the Details sidebar. Hidden when unset or blank.
+     */
+    imageNotice?: string;
 }
 
 /** Services read by the viewer's module-level caches and controller. */
@@ -36,6 +41,7 @@ export interface WsiViewerRuntime {
     fetchImpl: typeof fetch;
     osdPrefixUrl?: string;
     onSessionExpired?: () => void;
+    imageNotice?: string;
 }
 
 // Resolves the global at call time so a replaced `window.fetch` is used.
@@ -83,6 +89,7 @@ export function configureWsiViewerRuntime(config: WsiViewerConfig): void {
             : baseFetch,
         osdPrefixUrl: config.osdPrefixUrl,
         onSessionExpired,
+        imageNotice: config.imageNotice?.trim() || undefined,
     };
 }
 

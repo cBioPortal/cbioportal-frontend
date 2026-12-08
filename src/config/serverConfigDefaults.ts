@@ -257,6 +257,7 @@ export const ServerConfigDefaults: Partial<IServerConfig> = {
 
     skin_hide_clinical_data_tab_study_view: false,
     wsi_tile_server_url: '',
+    wsi_image_notice: '',
 };
 
 export default ServerConfigDefaults;
