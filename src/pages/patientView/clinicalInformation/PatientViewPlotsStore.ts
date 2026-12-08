@@ -1,5 +1,17 @@
-import { action, computed, makeObservable, observable, reaction } from 'mobx';
+import {
+    action,
+    computed,
+    makeObservable,
+    observable,
+    onBecomeObserved,
+    reaction,
+} from 'mobx';
 import _ from 'lodash';
+import {
+    cancerTypeGeneListsFor,
+    getCancerTypeGeneListsConfig,
+    ICancerTypeGeneList,
+} from 'pages/patientView/mrna/cancerTypeGeneLists';
 import { MobxPromise, remoteData } from 'cbioportal-frontend-commons';
 import {
     AlterationCountByGene,
@@ -38,15 +50,15 @@ import {
     PATIENT_MUTATIONS_GROUP_ID,
     PATIENT_SV_GROUP_ID,
     PATIENT_CNA_GROUP_ID,
+    MRNA_TAB_GENE_GROUPS,
 } from 'pages/patientView/mrna/mrnaTabGeneGroups';
 // Imported for its type only (used as a constructor-param annotation, which is
 // erased at runtime) so this does not create a runtime import cycle.
 import { PatientViewPageStore } from './PatientViewPageStore';
 
-// Fallback gene selection when there's nothing persisted yet (see
-// PatientViewPlotsStore's mrnaTabSelections) — e.g. a first visit, or
-// localStorage cleared. Empty: the user adds genes/sets from the tab.
-export const MRNA_TAB_DEFAULT_SELECTIONS: string[] = [];
+// Gene list plotted until the user picks genes when no cancer-type gene list
+// matches the patient (see PatientViewPlotsStore.defaultGeneSelection).
+export const MRNA_TAB_FALLBACK_GENE_GROUP_ID = 'fda-adc';
 
 export interface MutatedGenePick {
     hugoGeneSymbol: string;
@@ -63,6 +75,13 @@ export type ReferenceCohortMode =
 // with swapped axes).
 export const REFERENCE_COHORT_MODE_ORDER: ReferenceCohortMode[] = [
     'cancer-type-detailed',
+    'cancer-type',
+    'all',
+];
+
+// All samples plus the patient's cancer type; the cancer-type cohort drops
+// out for patients without a CANCER_TYPE (see activeReferenceCohortModes).
+export const DEFAULT_REFERENCE_COHORT_MODES: ReferenceCohortMode[] = [
     'cancer-type',
     'all',
 ];
@@ -196,12 +215,13 @@ export interface MrnaTabViewSettings {
     // Single-cohort setting written by earlier versions of this tab; read
     // only when referenceCohortModes is absent.
     referenceCohortMode?: ReferenceCohortMode;
-    // The exact genes currently on the plot/table, in the order they were
-    // added — not patient-specific (unlike referenceCohortModes), so it's
-    // restored as-is on the next visit regardless of which patient that is.
-    // A gene that doesn't apply to that patient just won't have data (or a
-    // row, once fetched), same as any other selected-but-dataless gene.
-    mrnaTabSelections: string[];
+    // The genes the user picked, in the order they were added — not
+    // patient-specific (unlike referenceCohortModes), so it's restored as-is
+    // on the next visit regardless of which patient that is. A gene that
+    // doesn't apply to that patient just won't have data, same as any other
+    // selected-but-dataless gene. Absent until the user picks genes; the
+    // patient's default gene list is plotted until then.
+    mrnaTabSelections?: string[];
     // The user's explicit mRNA profile choice (see
     // PatientViewPlotsStore.selectedMrnaExpressionProfileId), if any.
     // undefined means "use the computed default" (the profile covering the
@@ -298,8 +318,7 @@ export class PatientViewPlotsStore {
         this.logScale = stored.logScale ?? true;
         this.violin = stored.violin ?? false;
         this.swapAxes = stored.swapAxes ?? false;
-        this.mrnaTabSelections =
-            stored.mrnaTabSelections ?? MRNA_TAB_DEFAULT_SELECTIONS;
+        this.userGeneSelection = stored.mrnaTabSelections;
         this.selectedMrnaExpressionProfileId =
             stored.selectedMrnaExpressionProfileId;
         const storedModes =
@@ -307,18 +326,25 @@ export class PatientViewPlotsStore {
             (stored.referenceCohortMode
                 ? [stored.referenceCohortMode]
                 : undefined);
-        if (storedModes && storedModes.length > 0) {
-            this.selectedReferenceCohortModes = storedModes;
-            this._pendingCohortModes = storedModes;
-        }
+        this._pendingCohortModes =
+            storedModes && storedModes.length > 0
+                ? storedModes
+                : DEFAULT_REFERENCE_COHORT_MODES;
+        this.selectedReferenceCohortModes = this._pendingCohortModes;
 
+        // Wait until the reference cohorts are on screen, so that merely
+        // constructing this store doesn't start the clinical-data fetch.
+        const stopWaitingForObserver = onBecomeObserved(
+            this,
+            'activeReferenceCohortModes',
+            action(() => {
+                this.referenceCohortsObserved = true;
+                stopWaitingForObserver();
+            })
+        );
         reaction(
-            // Short-circuit on _pendingCohortModes so that merely constructing
-            // this store doesn't observe the remoteData (which would eagerly
-            // kick off the patient-data fetch chain) when there is nothing
-            // to apply.
             () =>
-                this._pendingCohortModes
+                this._pendingCohortModes && this.referenceCohortsObserved
                     ? this.parentStore.clinicalDataForSamples.isComplete
                     : false,
             isComplete => {
@@ -345,6 +371,7 @@ export class PatientViewPlotsStore {
 
     // The persisted reference-cohort modes awaiting application (see ctor).
     private _pendingCohortModes?: ReferenceCohortMode[];
+    @observable private referenceCohortsObserved = false;
 
     // Chart view toggles (persisted via viewSettings).
     @observable logScale: boolean = true;
@@ -385,7 +412,7 @@ export class PatientViewPlotsStore {
             violin: this.violin,
             swapAxes: this.swapAxes,
             referenceCohortModes: this.selectedReferenceCohortModes,
-            mrnaTabSelections: this.mrnaTabSelections,
+            mrnaTabSelections: this.userGeneSelection,
             selectedMrnaExpressionProfileId: this
                 .selectedMrnaExpressionProfileId,
         };
@@ -420,11 +447,33 @@ export class PatientViewPlotsStore {
     // be removed on its own afterward without disturbing the rest. Restored
     // from localStorage on load (see ctor/viewSettings) so a user's gene
     // selection survives revisiting the tab later.
-    @observable.ref mrnaTabSelections: string[] = MRNA_TAB_DEFAULT_SELECTIONS;
+    @computed get mrnaTabSelections(): string[] {
+        return this.userGeneSelection ?? this.defaultGeneSelection;
+    }
+
+    // The genes the user picked; undefined until they pick any.
+    @observable.ref userGeneSelection: string[] | undefined = undefined;
 
     @action.bound
     setMrnaTabSelections(items: string[]) {
-        this.mrnaTabSelections = items;
+        this.userGeneSelection = items;
+    }
+
+    // Plotted until the user picks genes: the first cancer-type gene list
+    // matching the patient's samples, otherwise the fallback gene group.
+    // Empty while the patient's clinical data loads, so the fallback doesn't
+    // flash up before the cancer-type list is known.
+    @computed get defaultGeneSelection(): string[] {
+        if (this.parentStore.clinicalDataForSamples.isPending) {
+            return [];
+        }
+        if (this.cancerTypeGeneLists.length > 0) {
+            return this.cancerTypeGeneLists[0].genes;
+        }
+        const fallback = MRNA_TAB_GENE_GROUPS.find(
+            g => g.id === MRNA_TAB_FALLBACK_GENE_GROUP_ID
+        );
+        return fallback ? fallback.genes : [];
     }
 
     // Gene lists the user has saved from the custom gene box (see
@@ -704,6 +753,15 @@ export class PatientViewPlotsStore {
             .value();
     }
 
+    // Curated gene lists for each cancer type among the patient's samples
+    // (see cancerTypeGeneLists.ts for how portals configure them).
+    @computed get cancerTypeGeneLists(): ICancerTypeGeneList[] {
+        return cancerTypeGeneListsFor(
+            this.currentSampleCancerTypes,
+            getCancerTypeGeneListsConfig()
+        );
+    }
+
     @computed get currentSampleCancerTypesDetailed(): string[] {
         return _(this.parentStore.clinicalDataForSamples.result || [])
             .filter(d => d.clinicalAttributeId === 'CANCER_TYPE_DETAILED')
@@ -717,9 +775,8 @@ export class PatientViewPlotsStore {
     // the current patient has no value for (see availableReferenceCohortModes)
     // are kept here, so the choice carries over to the next patient, but
     // aren't plotted.
-    @observable.ref selectedReferenceCohortModes: ReferenceCohortMode[] = [
-        'all',
-    ];
+    @observable.ref
+    selectedReferenceCohortModes: ReferenceCohortMode[] = DEFAULT_REFERENCE_COHORT_MODES;
 
     // Cohorts that apply to the current patient/sample: "all" always, the
     // cancer-type cohorts only when the patient's samples carry that value.

@@ -20,7 +20,6 @@ import {
     formatValueTick,
     getTextWidth,
     logValueTicks,
-    placeArrowBottomLeft,
 } from 'cbioportal-frontend-commons';
 import {
     DiscreteCopyNumberData,
@@ -36,9 +35,6 @@ import {
 } from 'shared/components/plots/PlotsTabUtils';
 import { Modal, Button } from 'react-bootstrap';
 import LoadingIndicator from 'shared/components/loadingIndicator/LoadingIndicator';
-import LazyMobXTable, {
-    Column,
-} from 'shared/components/lazyMobXTable/LazyMobXTable';
 import ChartContainer from 'shared/components/ChartContainer/ChartContainer';
 import { SampleLabelHTML } from 'shared/components/sampleLabel/SampleLabel';
 import SampleInline from 'pages/patientView/patientHeader/SampleInline';
@@ -51,36 +47,15 @@ import {
 import ReferenceCohortModal from 'pages/patientView/mrna/ReferenceCohortModal';
 import MolecularProfileSelector from 'shared/components/MolecularProfileSelector';
 import InfoIcon from 'shared/components/InfoIcon';
-import { GenesSelection } from 'pages/resultsView/enrichments/GeneBarPlot';
-import { GeneOptionLabel } from 'pages/resultsView/enrichments/EnrichmentsUtil';
-import { SingleGeneQuery } from 'shared/lib/oql/oql-parser';
+import MrnaGeneListSelect, {
+    IGeneListOption,
+    sameGeneSet,
+} from 'pages/patientView/mrna/MrnaGeneListSelect';
+import MrnaCustomGeneListEditor from 'pages/patientView/mrna/MrnaCustomGeneListEditor';
 import {
     MRNA_TAB_PICKER_GENE_GROUPS,
     MRNA_TAB_PATIENT_GENE_GROUPS,
-    getGeneGroupLabelMeta,
 } from 'pages/patientView/mrna/mrnaTabGeneGroups';
-import styles from 'pages/patientView/mrna/styles.module.scss';
-
-// One row of the expression table: a gene and its per-sample expression values.
-type ExpressionTableRow = {
-    entrezGeneId: number;
-    symbol: string;
-    values: { [sampleId: string]: number };
-    // Ids of the gene groups (labels) this gene belongs to, in chip order.
-    labelIds: string[];
-};
-
-// Fixed expression-table column widths so the panel keeps a constant width.
-const EXPR_GENE_COL_W = 110;
-const EXPR_LABELS_COL_W = 150;
-const EXPR_ADD_COL_W = 30;
-// Shared size for the add/remove +/✓ icons wherever they appear (table row,
-// the "Add gene sets" button, and the gene-sets popover) so they stay uniform.
-const ADD_ICON_FONT_SIZE = 10;
-const EXPR_SAMPLE_COL_W = 80;
-// Expression table page size — pagination/"Show more" only appear once
-// there are more genes than this.
-const EXPR_TABLE_PAGE_SIZE = 50;
 
 // Wraps a react-select1-based dropdown (the mRNA profile picker and the
 // reference-cohort picker) so its open menu always paints above the
@@ -117,12 +92,15 @@ const MRNA_PROFILE_DROPDOWN_WRAPPER_STYLE: React.CSSProperties = {
     zIndex: (DROPDOWN_WRAPPER_STYLE.zIndex as number) + 1,
 };
 
-// GenesSelection (see renderGeneSetsButton) slices a selected preset's gene
-// list down to defaultNumberOfGenes by default, capped at maxNumberOfGenes.
-// The largest predefined gene set here has ~180 genes, so this needs to be
-// comfortably above that for selecting a preset to include all of it by
-// default (Array.slice past the end just returns everything, so a generous
-// cap is harmless for smaller sets).
+// The gene-list picker sits below the reference-cohort picker, so it stays
+// one step under it for the same reason.
+const GENE_LIST_DROPDOWN_WRAPPER_STYLE: React.CSSProperties = {
+    ...DROPDOWN_WRAPPER_STYLE,
+    zIndex: (DROPDOWN_WRAPPER_STYLE.zIndex as number) - 1,
+};
+
+// Largest custom gene list the picker will plot. The largest predefined list
+// has ~180 genes, so this stays comfortably above that.
 const GENES_SELECTION_MAX_GENES = 200;
 
 // Hard cap on how many genes the chart will draw at once. Selecting more than
@@ -345,24 +323,61 @@ const GENE_LABEL_STYLE = {
     fill: '#333',
 };
 
+const GENE_REMOVE_GAP = 16;
+// x position (in chart coordinates) of the remove control beside each gene.
+const GENE_REMOVE_X = 10;
+
 const GeneTickLabel: React.FunctionComponent<any> = props => {
-    const { oncokbGeneBySymbol, ...labelProps } = props;
+    const { oncokbGeneBySymbol, onRemove, removeX, ...labelProps } = props;
     const raw = labelProps.text;
     const symbol = String(Array.isArray(raw) ? raw[0] : raw || '');
     const curated =
         oncokbGeneBySymbol && oncokbGeneBySymbol[symbol.toUpperCase()];
     const label = <VictoryLabel {...labelProps} />;
-    if (!curated || (!curated.summary && !curated.background)) {
-        return label;
+    const labelWithInfo =
+        !curated || (!curated.summary && !curated.background) ? (
+            label
+        ) : (
+            <DefaultTooltip
+                placement="top"
+                mouseEnterDelay={0.2}
+                overlay={geneBackgroundOverlay(symbol, curated)}
+            >
+                <g style={{ cursor: 'pointer' }}>{label}</g>
+            </DefaultTooltip>
+        );
+    if (!onRemove || typeof removeX !== 'number') {
+        return labelWithInfo;
     }
     return (
-        <DefaultTooltip
-            placement="top"
-            mouseEnterDelay={0.2}
-            overlay={geneBackgroundOverlay(symbol, curated)}
-        >
-            <g style={{ cursor: 'pointer' }}>{label}</g>
-        </DefaultTooltip>
+        <g>
+            {labelWithInfo}
+            <g
+                className="mrna-gene-remove"
+                data-test="mrna-gene-remove"
+                style={{ cursor: 'pointer' }}
+                onClick={() => onRemove(symbol)}
+            >
+                <title>{`Remove ${symbol}`}</title>
+                <rect
+                    x={removeX - 7}
+                    y={labelProps.y - 7}
+                    width={14}
+                    height={14}
+                    fill="transparent"
+                />
+                <text
+                    x={removeX}
+                    y={labelProps.y}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize={13}
+                    fill="#aaa"
+                >
+                    ×
+                </text>
+            </g>
+        </g>
     );
 };
 
@@ -1142,73 +1157,11 @@ export default class MrnaTabContent extends React.Component<
         this.plotsStore.setMrnaTabSelections([...current, ...toAdd]);
     }
 
-    // Explicit, controlled open/close state for the "Add genes to plot"
-    // popover (rc-tooltip normally tracks this itself, uncontrolled). Adding
-    // a custom gene list re-renders this part of the tree (the table can
-    // switch between its empty state and its populated state in the same
-    // click), which can remount the underlying rc-tooltip Trigger and drop
-    // its own internal visibility state — closing the popover right when we
-    // most want it to stay open to show a warning. Lifting the open/closed
-    // flag up here means a remount just picks the same value back up.
-    @observable private geneMenuOpen: boolean = false;
-
-    @action.bound
-    private onGeneMenuVisibleChange(visible: boolean) {
-        this.geneMenuOpen = visible;
-        if (visible) {
-            // Snapshot whatever was remembered from the last time this
-            // closed (or submitted). This must stay frozen for the rest of
-            // this session (see geneSelectionInitialQuery/Option) —
-            // GenesSelection's own Submit button disables itself once the
-            // current text settles into matching its `selectedOption` prop
-            // (its way of detecting "nothing to submit"), so restored content
-            // is instead fed in via the separate `initialGeneQuery`/
-            // `initialSelectedOption` props, which that check ignores.
-            //
-            // Nothing remembered yet (the popover has never been opened this
-            // page load) — seed the box with whatever's already on the
-            // table/plot instead of showing it empty. This matters now that
-            // the selection itself can come pre-populated from localStorage
-            // (see plotsStore.mrnaTabSelections): otherwise the very first
-            // open would look empty even though the table has rows.
-            if (this.geneSelectionRememberedQuery === undefined) {
-                const currentGenes = this.plotsStore.effectiveGeneSymbols;
-                this.geneSelectionInitialQuery =
-                    currentGenes.length > 0
-                        ? currentGenes.join('\n')
-                        : undefined;
-                this.geneSelectionInitialOption = undefined;
-            } else {
-                this.geneSelectionInitialQuery = this.geneSelectionRememberedQuery;
-                this.geneSelectionInitialOption = this.geneSelectionRememberedOption;
-            }
-        }
-    }
-
     // --- Gene-group "labels" ------------------------------------------------
     // Replaces the old Gene Sets dropdown: each gene group is surfaced as a
     // small chip in the table's Labels column, and a header filter narrows the
     // table to chosen labels. Clicking a chip toggles that group's genes on the
     // chart; clicking a gene row toggles that single gene.
-
-    // gene symbol (UPPER) -> ids of the groups that contain it, in chip order
-    // (static presets first, then patient-derived dynamic groups). Membership
-    // for the dynamic groups is resolved from the patient's own data.
-    @computed get labelIdsBySymbolUpper(): { [symUpper: string]: string[] } {
-        const out: { [symUpper: string]: string[] } = {};
-        const add = (symbol: string, id: string) => {
-            const key = symbol.toUpperCase();
-            (out[key] = out[key] || []).push(id);
-        };
-        MRNA_TAB_PICKER_GENE_GROUPS.forEach(g =>
-            g.genes.forEach(sym => add(sym, g.id))
-        );
-        const dynamic = this.plotsStore.dynamicGroupSymbols;
-        MRNA_TAB_PATIENT_GENE_GROUPS.forEach(g =>
-            (dynamic[g.id] || []).forEach(sym => add(sym, g.id))
-        );
-        return out;
-    }
 
     // Clicking a gene row toggles that single gene's symbol token on the chart.
     @action.bound
@@ -1224,40 +1177,6 @@ export default class MrnaTabContent extends React.Component<
         } else {
             this.plotsStore.setMrnaTabSelections([...current, symbol]);
         }
-    }
-
-    // A single GitHub-style label chip — informational only: it shows which
-    // gene set(s) a gene belongs to (full name on hover). Not clickable.
-    private renderLabelChip(id: string): JSX.Element | null {
-        const meta = getGeneGroupLabelMeta(id);
-        if (!meta) return null;
-        return (
-            <DefaultTooltip
-                key={id}
-                placement="top"
-                mouseEnterDelay={0.2}
-                overlay={<span>{meta.label}</span>}
-            >
-                <span
-                    style={{
-                        display: 'inline-block',
-                        padding: '0 5px',
-                        marginRight: 3,
-                        borderRadius: 8,
-                        fontSize: 9,
-                        fontWeight: 'bold',
-                        lineHeight: '14px',
-                        letterSpacing: 0.3,
-                        border: `1px solid ${meta.color}`,
-                        backgroundColor: meta.color,
-                        color: '#fff',
-                        whiteSpace: 'nowrap',
-                    }}
-                >
-                    {meta.abbrev}
-                </span>
-            </DefaultTooltip>
-        );
     }
 
     @observable coExpressionDialogOpen: boolean = false;
@@ -1471,255 +1390,6 @@ export default class MrnaTabContent extends React.Component<
                 .filter(id => patientSampleIds.has(id));
         }
         return this.props.store.sampleIds;
-    }
-
-    // One row per gene currently added to the plot, each carrying the gene
-    // symbol and a per-sample expression value when loaded. The table only
-    // ever contains genes the user has actually selected (see
-    // plotsStore.effectiveGeneSymbols / mrnaTabGenes) — it starts empty and
-    // grows as genes are added via the gene-sets popover or custom paste box.
-    @computed get expressionTableRows(): ExpressionTableRow[] {
-        const sampleIds = new Set(this.expressionTableSampleIds);
-        const byGene: {
-            [entrezGeneId: number]: { [sampleId: string]: number };
-        } = {};
-        this.plotsStore.patientSamplesExpression.result.forEach(d => {
-            if (!sampleIds.has(d.sampleId) || isNaN(d.value)) return;
-            (byGene[d.entrezGeneId] = byGene[d.entrezGeneId] || {})[
-                d.sampleId
-            ] = d.value;
-        });
-        const labelsBySymbol = this.labelIdsBySymbolUpper;
-        // Walk effectiveGeneSymbols (selection order — set/list order, or the
-        // order genes were added individually) rather than mrnaTabGenes.result
-        // directly: the gene-fetch API isn't guaranteed to preserve the order
-        // of the ids it was asked for, and rows should read in the same order
-        // as the chart (see plotGenes), not whatever the API happened to
-        // return.
-        const genesBySymbolUpper = _.keyBy(
-            this.plotsStore.mrnaTabGenes.result,
-            g => g.hugoGeneSymbol.toUpperCase()
-        );
-        const rows = this.plotsStore.effectiveGeneSymbols
-            .map(symbol => genesBySymbolUpper[symbol.toUpperCase()])
-            .filter((g): g is Gene => !!g)
-            .map(gene => {
-                const entrezGeneId = gene.entrezGeneId;
-                const symbol = gene.hugoGeneSymbol || `${entrezGeneId}`;
-                return {
-                    entrezGeneId,
-                    symbol,
-                    values: byGene[entrezGeneId] || {},
-                    labelIds: labelsBySymbol[symbol.toUpperCase()] || [],
-                };
-            });
-        return rows;
-    }
-
-    // Patient samples that have at least one expression value — the only ones
-    // worth a column (the rest are listed in a footnote). Derived from the full
-    // row set so the columns stay stable as the table is filtered.
-    @computed get expressionTableSamplesWithData(): string[] {
-        return this.expressionTableSampleIds.filter(id =>
-            this.expressionTableRows.some(r => r.values[id] !== undefined)
-        );
-    }
-
-    // Column label for a patient sample (uses the sample-manager short label).
-    private sampleColumnLabel(id: string): string {
-        const sm = this.props.sampleManager;
-        return sm ? `Sample ${sm.sampleLabels[id]}` : id;
-    }
-
-    // Column header for a patient sample: the same numbered, colored sample
-    // icon the patient header strip shows (with its hover tooltip), instead
-    // of "Sample N" text. Falls back to the plain text label when there's no
-    // sample manager to supply the icon's label/color.
-    private renderSampleColumnHeader(id: string): JSX.Element {
-        const sm = this.props.sampleManager;
-        const sample = sm && sm.samples.find((s: any) => s.id === id);
-        if (!sm || !sample) {
-            return (
-                <span style={{ whiteSpace: 'nowrap' }}>
-                    {this.sampleColumnLabel(id)}
-                </span>
-            );
-        }
-        return (
-            <SampleInline sample={sample}>
-                <SampleLabelHTML
-                    label={sm.sampleLabels[id]}
-                    color={sm.sampleColors[id]}
-                    fillOpacity={1}
-                />
-            </SampleInline>
-        );
-    }
-
-    // Info icon + tooltip with the gene's OncoKB summary and background, shown
-    // next to a gene symbol when OncoKB curates it. Returns null otherwise.
-    private renderGeneBackgroundIcon(symbol: string): JSX.Element | null {
-        const curated = this.plotsStore.oncokbGeneBySymbol[
-            symbol.toUpperCase()
-        ];
-        if (!curated || (!curated.summary && !curated.background)) {
-            return null;
-        }
-        return (
-            <DefaultTooltip
-                placement="right"
-                mouseEnterDelay={0.2}
-                overlay={geneBackgroundOverlay(symbol, curated)}
-            >
-                <i
-                    className="fa fa-info-circle"
-                    style={{
-                        marginLeft: 5,
-                        color: '#888',
-                        cursor: 'pointer',
-                        fontWeight: 'normal',
-                    }}
-                />
-            </DefaultTooltip>
-        );
-    }
-
-    // Table columns: a Gene column (filterable, the table's search matches
-    // gene symbol) plus one right-aligned value column per sample.
-    @computed get expressionTableColumns(): Column<ExpressionTableRow>[] {
-        // Keep header labels on a single line (the column widths are fixed, so
-        // a wrapped two-line header would misalign with the body rows).
-        const noWrapHeader = (name: string) => (
-            <span style={{ whiteSpace: 'nowrap' }}>{name}</span>
-        );
-        const geneCol: Column<ExpressionTableRow> = {
-            name: 'Gene',
-            width: EXPR_GENE_COL_W,
-            togglable: false,
-            headerRender: noWrapHeader,
-            render: d => (
-                <span style={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}>
-                    {d.symbol}
-                    {this.renderGeneBackgroundIcon(d.symbol)}
-                </span>
-            ),
-            sortBy: d => d.symbol,
-            filter: (d, _f, filterStringUpper) =>
-                !!filterStringUpper &&
-                d.symbol.toUpperCase().indexOf(filterStringUpper) > -1,
-            download: d => d.symbol,
-        };
-        // Labels column: GitHub-style chips for the gene groups this gene
-        // belongs to. Each chip is clickable (toggles that group on the chart).
-        const labelsCol: Column<ExpressionTableRow> = {
-            name: 'Labels',
-            width: EXPR_LABELS_COL_W,
-            togglable: false,
-            headerRender: noWrapHeader,
-            render: d => (
-                <span style={{ whiteSpace: 'normal', lineHeight: '16px' }}>
-                    {d.labelIds.map(id => this.renderLabelChip(id))}
-                </span>
-            ),
-            // Sort by the gene's first (highest-priority) label.
-            sortBy: d => d.labelIds[0] || '',
-            download: d =>
-                d.labelIds
-                    .map(id => getGeneGroupLabelMeta(id)?.abbrev || id)
-                    .join(', '),
-        };
-        // Action column: a compact "+" that adds the single gene to the chart,
-        // shown as "✓" once it's there (click again to remove).
-        const addCol: Column<ExpressionTableRow> = {
-            // Not '': LazyMobXTable falls back to sortColumn = '' when no
-            // initialSortColumn is given, and would otherwise accidentally
-            // match this column and sort rows by on-chart status instead of
-            // leaving them in their natural (selection) order.
-            name: 'Plot',
-            headerRender: () => <span />,
-            width: EXPR_ADD_COL_W,
-            togglable: false,
-            render: d => {
-                const hasData = Object.keys(d.values).length > 0;
-                const dataLoaded = this.plotsStore.patientSamplesExpression
-                    .isComplete;
-                const noData = dataLoaded && !hasData;
-                // Every row here is already a selected gene (the table is
-                // driven entirely by the current selection — see
-                // expressionTableRows), so the button always removes it —
-                // there's no separate "add" state to show here, since a
-                // selected gene is (at most transiently, while its chart data
-                // is still loading) ever anything but on the chart. "No data"
-                // is only ever a tooltip distinction (see tooltipText), never
-                // a reason to disable the click or change the icon —
-                // otherwise a selected gene that happens to lack expression
-                // data could never be removed from the table.
-                const tooltipText = noData
-                    ? 'No expression data for this gene — click to remove'
-                    : 'Click to remove';
-                return (
-                    <DefaultTooltip
-                        overlay={<span>{tooltipText}</span>}
-                        onPopupAlign={placeArrowBottomLeft}
-                        placement="topLeft"
-                    >
-                        <button
-                            className="btn btn-default btn-xs"
-                            aria-label={`${d.symbol}: ${tooltipText}`}
-                            onClick={e => {
-                                e.stopPropagation();
-                                this.toggleGeneOnChart(d.symbol);
-                            }}
-                        >
-                            <i
-                                aria-hidden={true}
-                                className="fa fa-xmark"
-                                style={{ fontSize: ADD_ICON_FONT_SIZE }}
-                            />
-                        </button>
-                    </DefaultTooltip>
-                );
-            },
-            sortBy: d =>
-                this.chartGeneEntrezIdSet.has(d.entrezGeneId) ? 0 : 1,
-            download: () => '',
-        };
-        const sampleCols = this.expressionTableSampleIds.map(
-            (id): Column<ExpressionTableRow> => ({
-                // `name` stays the text label: it's what identifies the column
-                // in the column-visibility dropdown; only the header cell
-                // itself renders the icon.
-                name: this.sampleColumnLabel(id),
-                width: EXPR_SAMPLE_COL_W,
-                align: 'right',
-                headerRender: () => this.renderSampleColumnHeader(id),
-                render: d => (
-                    // LazyMobXTable's column `align` only reaches the header
-                    // cell, so the body value right-aligns itself with
-                    // numericCell (needs a block-level element).
-                    <div className={styles.numericCell}>
-                        {d.values[id] === undefined ? (
-                            this.plotsStore.patientSamplesExpression
-                                .isPending ? (
-                                <i
-                                    className="fa fa-spinner fa-spin"
-                                    aria-hidden={true}
-                                    style={{ color: '#888' }}
-                                />
-                            ) : (
-                                '—'
-                            )
-                        ) : (
-                            d.values[id].toFixed(2)
-                        )}
-                    </div>
-                ),
-                sortBy: d => (d.values[id] === undefined ? null : d.values[id]),
-                download: d =>
-                    d.values[id] === undefined ? '' : `${d.values[id]}`,
-            })
-        );
-        return [addCol, geneCol, labelsCol, ...sampleCols];
     }
 
     // Genes where the patient's highlighted sample(s) fall in the top or bottom
@@ -2212,6 +1882,7 @@ export default class MrnaTabContent extends React.Component<
                 ) : (
                     <>
                         {this.renderCohortSummaryBar()}
+                        <Observer>{this.renderGeneListRow}</Observer>
                         <div
                             style={{
                                 display: 'flex',
@@ -2227,7 +1898,6 @@ export default class MrnaTabContent extends React.Component<
                                 // horizontally on their own.
                             }}
                         >
-                            {this.renderExpressionTable()}
                             <div
                                 style={{
                                     display: 'flex',
@@ -2235,8 +1905,13 @@ export default class MrnaTabContent extends React.Component<
                                     alignItems: 'flex-start',
                                 }}
                             >
-                                {this.renderPlotGeneCapMessage()}
-                                {this.renderChart()}
+                                {this.plotsStore.effectiveGeneSymbols.length >
+                                    0 && (
+                                    <>
+                                        {this.renderPlotGeneCapMessage()}
+                                        {this.renderChart()}
+                                    </>
+                                )}
                             </div>
                         </div>
                     </>
@@ -2585,239 +2260,121 @@ export default class MrnaTabContent extends React.Component<
         return this.plotsStore.mrnaTabGenes.isPending;
     }
 
-    // A table of the genes currently added to the plot, with sample columns
-    // added once expression values are available for the patient's sample(s).
-    private renderExpressionTable() {
-        const sampleIds = this.expressionTableSampleIds;
-        const labelFor = (id: string) => this.sampleColumnLabel(id);
-        if (
-            sampleIds.length === 0 &&
-            this.plotsStore.patientSamplesExpression.isComplete
-        ) {
-            return (
-                <div className="alert alert-info">
-                    No mRNA expression data to show for this patient's
-                    sample(s).
-                </div>
-            );
-        }
-        if (this.plotsStore.effectiveGeneSymbols.length === 0) {
-            return (
-                <div
-                    style={{
-                        flexShrink: 0,
-                        width: 320,
-                        padding: 16,
-                        border: '1px dashed #ccc',
-                        borderRadius: 4,
-                    }}
-                >
-                    <div style={{ marginBottom: 10, color: '#666' }}>
-                        Select genes to plot using a predefined gene set, or
-                        paste a custom gene list.
-                    </div>
-                    {this.renderGeneSetsButton()}
-                </div>
-            );
-        }
-        // While the fetch is still in flight, every sample looks like it has
-        // no data yet (nothing has arrived to prove otherwise) — wait for it
-        // to finish before reporting this, so a still-loading table doesn't
-        // briefly claim samples have no expression data.
-        const samplesWithoutData = !this.plotsStore.patientSamplesExpression
-            .isComplete
-            ? []
-            : sampleIds.filter(
-                  id => !this.expressionTableSamplesWithData.includes(id)
-              );
-        const noDataLabels = samplesWithoutData.map(labelFor);
-        const noDataMessage =
-            noDataLabels.length === 0
-                ? null
-                : `${
-                      noDataLabels.length <= 1
-                          ? noDataLabels.join('')
-                          : noDataLabels.slice(0, -1).join(', ') +
-                            ' and ' +
-                            noDataLabels[noDataLabels.length - 1]
-                  } ${
-                      noDataLabels.length === 1 ? 'has' : 'have'
-                  } no expression data.`;
-        return (
-            <div className={styles.expressionTable} style={{ flexShrink: 0 }}>
-                <LazyMobXTable<ExpressionTableRow>
-                    className={styles.compactExpressionTable}
-                    columns={this.expressionTableColumns}
-                    data={this.expressionTableRows}
-                    // No initialSortColumn: default to the rows' own order
-                    // (gene-set/list selection order — see
-                    // expressionTableRows) rather than forcing an alphabetical
-                    // sort, so it matches the chart's order. Clicking a column
-                    // header still sorts as usual.
-                    initialItemsPerPage={EXPR_TABLE_PAGE_SIZE}
-                    itemsLabel="gene"
-                    itemsLabelPlural="genes"
-                    filterPlaceholder="Search"
-                    filterBoxWidth={100}
-                    // Saves toolbar width for "Add genes" — a single-sample
-                    // patient's table is narrow enough (few/no sample
-                    // columns) that the full toolbar otherwise doesn't fit
-                    // on one line.
-                    showCopyDownload={false}
-                    customControls={this.renderGeneSetsButton()}
-                    // Only offering the one (50-gene) page size means
-                    // PaginationControls' own "hide if it all fits on one
-                    // page" check (itemsPerPageOptions[0] >= totalItems) is
-                    // keyed off our actual page size — so pagination and
-                    // "Show more" both disappear below 50 genes, appearing
-                    // only once there's a second page to go to.
-                    paginationProps={{
-                        itemsPerPageOptions: [EXPR_TABLE_PAGE_SIZE],
-                    }}
-                />
-                {noDataMessage && (
-                    <div style={{ fontSize: 11, color: '#888', marginTop: 6 }}>
-                        {noDataMessage}
-                    </div>
-                )}
-            </div>
-        );
-    }
-
-    // Options for the "Add genes" popover's GenesSelection dropdown: every
-    // static preset (always available) plus patient-derived dynamic groups
-    // that actually have member genes for this patient (an empty dynamic
-    // group isn't worth offering), plus the user's own saved custom gene
-    // sets (see plotsStore.customGeneSets/addCustomGeneSet).
-    @computed get geneSelectionOptions(): {
-        label: string;
-        genes: string[];
-        deletable?: boolean;
-        abbrev?: string;
-        color?: string;
-        description?: string;
-    }[] {
+    // Lists offered by the gene picker: patient-derived groups that have
+    // member genes for this patient, the curated presets, and the user's
+    // saved lists.
+    @computed get geneListOptions(): IGeneListOption[] {
         const dynamic = this.plotsStore.dynamicGroupSymbols;
-        const staticOptions = MRNA_TAB_PICKER_GENE_GROUPS.map(g => ({
-            label: g.label,
-            genes: g.genes,
-            abbrev: g.abbrev,
-            color: g.color,
-        }));
-        const dynamicOptions = MRNA_TAB_PATIENT_GENE_GROUPS.filter(
+        const patient: IGeneListOption[] = MRNA_TAB_PATIENT_GENE_GROUPS.filter(
             g => (dynamic[g.id] || []).length > 0
         ).map(g => ({
+            id: g.id,
             label: g.label,
             genes: dynamic[g.id],
             abbrev: g.abbrev,
             color: g.color,
+            section: 'patient',
         }));
-        // deletable: true so the popover's Delete button (only enabled for
-        // deletable options) can remove these, unlike the built-in presets.
-        const savedOptions = this.plotsStore.customGeneSets.map(set => ({
-            label: set.name,
-            genes: set.genes,
-            deletable: true,
-            abbrev: 'SAVED',
-            color: '#888',
-            description: set.description || undefined,
-        }));
-        return [
-            // First option, with an empty gene list: GenesSelection
-            // recognizes this exact label as its built-in "custom text
-            // entry" mode (isCustomGeneSelection) — selecting it clears the
-            // box (an empty option resolves to an empty query, see
-            // onGeneListOptionChange) and hides the "Number of Genes" input,
-            // since there's no preset behind it to slice from.
-            { label: GeneOptionLabel.USER_DEFINED_OPTION as string, genes: [] },
-            ...staticOptions,
-            ...dynamicOptions,
-            ...savedOptions,
-        ];
+        const cancerType: IGeneListOption[] = this.plotsStore.cancerTypeGeneLists.map(
+            list => ({
+                id: list.id,
+                label: list.label,
+                genes: list.genes,
+                abbrev: '',
+                color: '',
+                section: 'cancerType',
+                description: list.description,
+            })
+        );
+        const curated: IGeneListOption[] = MRNA_TAB_PICKER_GENE_GROUPS.map(
+            g => ({
+                id: g.id,
+                label: g.label,
+                genes: g.genes,
+                abbrev: g.abbrev,
+                color: g.color,
+                section: 'curated',
+            })
+        );
+        const saved: IGeneListOption[] = this.plotsStore.customGeneSets.map(
+            set => ({
+                id: set.id,
+                label: set.name,
+                genes: set.genes,
+                abbrev: 'SAVED',
+                color: '#888',
+                section: 'saved',
+                description: set.description || undefined,
+            })
+        );
+        return [...cancerType, ...patient, ...curated, ...saved];
     }
 
-    // The GenesSelection popover's most recent selection — whatever's
-    // currently typed, or the dropdown option it came from — so it survives
-    // closing (submitted or not) and reopening the popover, as long as the
-    // user hasn't changed it since. GenesSelection itself gets fully
-    // unmounted/remounted on close (the popover uses destroyTooltipOnHide),
-    // which would otherwise silently discard this every time. Updated live
-    // on every keystroke/pick; a fresh pick or edit simply overwrites it.
-    @observable.ref private geneSelectionRememberedQuery:
-        | string
-        | undefined = undefined;
-    @observable.ref private geneSelectionRememberedOption:
-        | { label: GeneOptionLabel | string; value: string; genes: string[] }
-        | undefined = undefined;
+    // undefined until the user opens or closes the editor; until then it is
+    // shown whenever the plotted genes are not one of the lists.
+    @observable private customEditorOpen: boolean | undefined = undefined;
+    @observable private draftEdited: string | undefined = undefined;
 
-    // What's actually passed to GenesSelection as `initialGeneQuery`/
-    // `initialSelectedOption` — a snapshot of the two fields above taken once
-    // when the popover opens (see onGeneMenuVisibleChange), then left
-    // untouched for the rest of that session. (A snapshot, not the live
-    // value, for the same reason it isn't fed through `selectedOption`:
-    // GenesSelection re-renders with whatever this component passes down
-    // while it's mounted, so a live value here would still need to avoid
-    // tripping any "did anything change" checks that might read it — keeping
-    // it frozen per-session is simplest.)
-    @observable.ref private geneSelectionInitialQuery: string | undefined;
-    @observable.ref private geneSelectionInitialOption:
-        | { label: GeneOptionLabel | string; value: string; genes: string[] }
-        | undefined;
-
-    @action.bound
-    private onGenesSelectionQueryChange(
-        value: string,
-        selectedOption:
-            | {
-                  label: GeneOptionLabel | string;
-                  value: string;
-                  genes: string[];
-              }
-            | undefined,
-        _orderedGenes: SingleGeneQuery[]
-    ) {
-        this.geneSelectionRememberedQuery = value;
-        this.geneSelectionRememberedOption = selectedOption;
+    @computed private get genePickerDraft(): string {
+        return this.draftEdited === undefined
+            ? this.plotsStore.effectiveGeneSymbols.join(' ')
+            : this.draftEdited;
     }
 
-    // Adding genes via the "Add genes" popover: GenesSelection (shared with
-    // the enrichments tab's gene-bar-plot picker — see GeneBarPlot.tsx) gives
-    // us the predefined-sets dropdown and a free-text paste box in one
-    // widget, both funneling through its own Submit button into this single
-    // handler.
     @action.bound
-    private onGenesSelectionSubmit(
-        _value: string,
-        orderedGenes: SingleGeneQuery[],
-        _label: string
-    ) {
-        const symbols = orderedGenes.map(q => q.gene);
-        if (symbols.length === 0) {
+    private setGenePickerDraft(draft: string) {
+        this.draftEdited = draft;
+    }
+
+    @action.bound
+    private onSelectGeneList(list: IGeneListOption) {
+        this.plotsStore.setMrnaTabSelections(list.genes);
+        this.customEditorOpen = false;
+    }
+
+    @computed private get plottedGenesAreCustom(): boolean {
+        const genes = this.plotsStore.effectiveGeneSymbols;
+        return (
+            genes.length > 0 &&
+            !this.geneListOptions.some(l => sameGeneSet(l.genes, genes))
+        );
+    }
+
+    @computed private get showCustomEditor(): boolean {
+        return this.customEditorOpen === undefined
+            ? this.plottedGenesAreCustom
+            : this.customEditorOpen;
+    }
+
+    @action.bound
+    private openCustomEditor() {
+        this.customEditorOpen = true;
+    }
+
+    @action.bound
+    private closeCustomEditor() {
+        this.customEditorOpen = false;
+    }
+
+    @action.bound
+    private onGenePickerPlot(genes: string[]) {
+        if (genes.length === 0) {
             return;
         }
-        // Replaces the current plot/table selection outright rather than
-        // merging with it — this popover isn't meant for mixing and matching
-        // several sets, just for "here's the gene list I want," so submitting
-        // one always reflects only what's currently in the box.
-        this.plotsStore.setMrnaTabSelections(symbols);
-        // Deliberately NOT clearing geneSelectionRememberedQuery/Option here:
-        // reopening right after a submit should still show what was just
-        // submitted (nothing's been modified since), not reset to blank.
-        this.geneMenuOpen = false;
+        this.plotsStore.setMrnaTabSelections(genes);
     }
 
     // --- "Save gene list" dialog --------------------------------------------
-    // Lets the user name (and optionally describe) whatever GenesSelection's
-    // own Save button reports as currently valid, so it's persisted (to
-    // localStorage, via plotsStore.addCustomGeneSet) as a new, deletable
-    // option in that same dropdown.
+    // Lets the user name (and optionally describe) a custom list from the
+    // gene picker, so it's persisted (to localStorage, via
+    // plotsStore.addCustomGeneSet) under the picker's saved lists.
     @observable private saveDialogOpen: boolean = false;
     @observable private saveDialogName: string = '';
     @observable private saveDialogDescription: string = '';
     @observable.ref private saveDialogGenes: string[] = [];
 
     @action.bound
-    private onGenesSelectionSave(genes: string[]) {
+    private onGenePickerSave(genes: string[]) {
         if (genes.length === 0) {
             return;
         }
@@ -2827,36 +2384,9 @@ export default class MrnaTabContent extends React.Component<
         this.saveDialogOpen = true;
     }
 
-    // Bumped whenever the box's content needs to be forced back to empty
-    // (see onGenesSelectionDelete) — GenesSelection only reads
-    // initialGeneQuery/initialSelectedOption in its constructor, so changing
-    // this key remounts it with those fresh values instead of leaving its
-    // own (now-stale) internal state in place.
-    @observable private geneSelectionResetKey: number = 0;
-
-    // Removes a saved custom gene set by name (GenesSelection's Delete
-    // button only enables for options marked `deletable` in
-    // geneSelectionOptions, i.e. our own saved sets, never a built-in
-    // preset — see geneSelectionOptions/deleteButtonDisabled), then clears
-    // the box back to the neutral "User-defined genes" state since whatever
-    // was showing (the just-deleted list) no longer exists.
     @action.bound
-    private onGenesSelectionDelete(label: string) {
-        const match = this.plotsStore.customGeneSets.find(
-            s => s.name === label
-        );
-        if (match) {
-            this.plotsStore.removeCustomGeneSet(match.id);
-        }
-        this.geneSelectionRememberedQuery = undefined;
-        this.geneSelectionRememberedOption = undefined;
-        this.geneSelectionInitialQuery = '';
-        this.geneSelectionInitialOption = {
-            label: GeneOptionLabel.USER_DEFINED_OPTION,
-            value: '',
-            genes: [],
-        };
-        this.geneSelectionResetKey++;
+    private onGenePickerDeleteSaved(id: string) {
+        this.plotsStore.removeCustomGeneSet(id);
     }
 
     @action.bound
@@ -2935,57 +2465,62 @@ export default class MrnaTabContent extends React.Component<
         );
     }
 
-    private renderGeneSetsButton(): JSX.Element {
-        return <Observer>{this.renderGeneSetsPopover}</Observer>;
-    }
-
-    // Rendered inside its own Observer so opening/closing the popover
-    // re-renders only the popover, not the chart and table around it.
-    private renderGeneSetsPopover = (): JSX.Element => {
-        const overlay = (
-            <div style={{ padding: 6 }}>
-                <GenesSelection
-                    key={this.geneSelectionResetKey}
-                    options={this.geneSelectionOptions}
-                    // Always the neutral "User-defined genes, nothing typed"
-                    // starting point — restoring unsubmitted content goes
-                    // through initialGeneQuery below instead (see its comment
-                    // for why).
-                    selectedOption={{
-                        label: GeneOptionLabel.USER_DEFINED_OPTION,
-                        value: '',
-                    }}
-                    // Restores the last selection (text + which dropdown
-                    // option it came from, if any) as long as the user
-                    // hasn't changed it since — see geneSelectionInitialQuery
-                    // /geneSelectionInitialOption.
-                    initialGeneQuery={this.geneSelectionInitialQuery}
-                    initialSelectedOption={this.geneSelectionInitialOption}
-                    onQueryChange={this.onGenesSelectionQueryChange}
-                    onSelectedGenesChange={this.onGenesSelectionSubmit}
-                    defaultNumberOfGenes={GENES_SELECTION_MAX_GENES}
-                    maxNumberOfGenes={GENES_SELECTION_MAX_GENES}
-                    // Our presets are fixed gene lists, not a "top N by some
-                    // metric" ranking, so there's nothing for this input to
-                    // usefully control.
-                    hideNumberOfGenesInput={true}
-                    showSaveDeleteButtons={true}
-                    onSave={this.onGenesSelectionSave}
-                    onDelete={this.onGenesSelectionDelete}
-                />
-            </div>
-        );
+    // The "Genes" row: a dropdown of gene lists (plus a custom-list option)
+    // and, when composing a custom list, the editor beneath it. Rendered in its
+    // own Observer so interacting with it doesn't re-render the chart.
+    private renderGeneListRow = (): JSX.Element => {
+        const noPatientData =
+            this.expressionTableSampleIds.length === 0 &&
+            this.plotsStore.patientSamplesExpression.isComplete;
+        if (noPatientData) {
+            return (
+                <div className="alert alert-info">
+                    No mRNA expression data to show for this patient's
+                    sample(s).
+                </div>
+            );
+        }
         return (
-            <DefaultTooltip
-                trigger={['click']}
-                placement="bottomLeft"
-                destroyTooltipOnHide={true}
-                overlay={overlay}
-                visible={this.geneMenuOpen}
-                onVisibleChange={this.onGeneMenuVisibleChange}
-            >
-                <button className="btn btn-default btn-sm">Select genes</button>
-            </DefaultTooltip>
+            <>
+                <div
+                    style={{
+                        display: 'flex',
+                        flexWrap: 'nowrap',
+                        alignItems: 'center',
+                        gap: 8,
+                        marginBottom: 16,
+                    }}
+                >
+                    <strong style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
+                        Genes:
+                    </strong>
+                    <div
+                        style={GENE_LIST_DROPDOWN_WRAPPER_STYLE}
+                        data-test="mrna-gene-list-select"
+                    >
+                        <MrnaGeneListSelect
+                            lists={this.geneListOptions}
+                            currentGenes={this.plotsStore.effectiveGeneSymbols}
+                            customActive={this.showCustomEditor}
+                            onSelectList={this.onSelectGeneList}
+                            onSelectCustom={this.openCustomEditor}
+                            onDeleteSaved={this.onGenePickerDeleteSaved}
+                        />
+                    </div>
+                </div>
+                {this.showCustomEditor && (
+                    <MrnaCustomGeneListEditor
+                        lists={this.geneListOptions}
+                        currentGenes={this.plotsStore.effectiveGeneSymbols}
+                        draft={this.genePickerDraft}
+                        maxGenes={GENES_SELECTION_MAX_GENES}
+                        onDraftChange={this.setGenePickerDraft}
+                        onPlot={this.onGenePickerPlot}
+                        onSave={this.onGenePickerSave}
+                        onClose={this.closeCustomEditor}
+                    />
+                )}
+            </>
         );
     };
 
@@ -3152,8 +2687,11 @@ export default class MrnaTabContent extends React.Component<
             0
         );
         const geneAxisPad = Math.min(
-            140,
-            Math.max(50, Math.ceil(maxGeneLabelWidth * 1.1) + 16)
+            160,
+            Math.max(
+                50,
+                Math.ceil(maxGeneLabelWidth * 1.1) + 16 + GENE_REMOVE_GAP
+            )
         );
         const padding = swap
             ? {
@@ -3182,6 +2720,8 @@ export default class MrnaTabContent extends React.Component<
             <GeneTickLabel
                 style={GENE_LABEL_STYLE as any}
                 oncokbGeneBySymbol={oncokbGeneBySymbol}
+                onRemove={this.toggleGeneOnChart}
+                removeX={GENE_REMOVE_X}
             />
         );
         // Swapped layout: the gene labels are the angled -45° x-axis labels.
