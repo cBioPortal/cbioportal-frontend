@@ -337,4 +337,29 @@ describe('splitImageNotice', () => {
         ]);
         expect(splitImageNotice('No end mark')).toEqual(['No end mark', '']);
     });
+
+    it('does not split at abbreviations or initials', () => {
+        expect(
+            splitImageNotice(
+                'Images are restricted (e.g. IRB-approved projects) to MSK investigators. Contact us.'
+            )
+        ).toEqual([
+            'Images are restricted (e.g. IRB-approved projects) to MSK investigators.',
+            'Contact us.',
+        ]);
+        expect(
+            splitImageNotice('Ask Dr. Smith or J. Doe first. Then apply.')
+        ).toEqual(['Ask Dr. Smith or J. Doe first.', 'Then apply.']);
+        expect(splitImageNotice('For U.S. sites only. More.')).toEqual([
+            'For U.S. sites only.',
+            'More.',
+        ]);
+    });
+
+    it('splits across a line break', () => {
+        expect(splitImageNotice('Line one\ncontinues here.\nSecond.')).toEqual([
+            'Line one\ncontinues here.',
+            'Second.',
+        ]);
+    });
 });
