@@ -1,0 +1,86 @@
+/**
+ * @jest-environment jsdom
+ */
+import * as React from 'react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import WsiImageNoticeBanner, {
+    wsiImageNoticeMessage,
+} from './WsiImageNoticeBanner';
+
+const mockServerConfig: Record<string, unknown> = {};
+
+jest.mock('config/config', () => ({
+    getServerConfig: () => mockServerConfig,
+}));
+
+const NOTICE =
+    'Images are not to be shared outside of MSK. Please engage the Department.';
+
+describe('wsiImageNoticeMessage', () => {
+    it('is undefined when no notice is configured', () => {
+        expect(wsiImageNoticeMessage(undefined)).toBeUndefined();
+        expect(wsiImageNoticeMessage(null)).toBeUndefined();
+        expect(wsiImageNoticeMessage('  ')).toBeUndefined();
+    });
+
+    it('keys the message by its wording and never expires it', () => {
+        const message = wsiImageNoticeMessage(NOTICE)!;
+        expect(message.id).toBe(wsiImageNoticeMessage(` ${NOTICE} `)!.id);
+        expect(message.id).not.toBe(
+            wsiImageNoticeMessage(`${NOTICE} New.`)!.id
+        );
+        expect(message.dateEnd).toBeGreaterThan(Date.now());
+    });
+});
+
+describe('WsiImageNoticeBanner', () => {
+    let top: HTMLElement;
+
+    beforeEach(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+        top = document.createElement('div');
+        top.id = 'pageTopContainer';
+        document.body.appendChild(top);
+        mockServerConfig.wsi_image_notice = NOTICE;
+    });
+
+    afterEach(() => {
+        top.remove();
+    });
+
+    it('shows nothing when no notice is configured', () => {
+        mockServerConfig.wsi_image_notice = '';
+        const { container } = render(<WsiImageNoticeBanner />);
+        expect(container.innerHTML).toBe('');
+        expect(top.innerHTML).toBe('');
+    });
+
+    it('shows the notice in the top banner with its first sentence in bold', async () => {
+        render(<WsiImageNoticeBanner />);
+        const banner = await screen.findByTestId('wsi-image-notice-banner');
+        expect(top.contains(banner)).toBe(true);
+        expect(banner.querySelector('strong')!.textContent).toBe(
+            'Images are not to be shared outside of MSK.'
+        );
+        expect(banner.textContent).toContain('Please engage the Department.');
+    });
+
+    it('stays acknowledged until the wording changes', async () => {
+        const first = render(<WsiImageNoticeBanner />);
+        fireEvent.click(await screen.findByText('I understand'));
+        expect(screen.queryByTestId('wsi-image-notice-banner')).toBeNull();
+        first.unmount();
+
+        const again = render(<WsiImageNoticeBanner />);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(screen.queryByTestId('wsi-image-notice-banner')).toBeNull();
+        again.unmount();
+
+        mockServerConfig.wsi_image_notice = `${NOTICE} Ask first.`;
+        render(<WsiImageNoticeBanner />);
+        expect(
+            await screen.findByTestId('wsi-image-notice-banner')
+        ).toBeTruthy();
+    });
+});

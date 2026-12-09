@@ -75,6 +75,11 @@ if (
 interface IUserMessagerProps {
     dataUrl?: string;
     messages?: IUserMessage[];
+    /**
+     * Also show status page messages (default). Off for a page's own banner,
+     * so they don't show twice next to the app's banner.
+     */
+    includeStatusMessages?: boolean;
 }
 
 @observer
@@ -89,7 +94,10 @@ export default class UserMessager extends React.Component<
             const staticMessages = props.messages || MESSAGE_DATA || [];
 
             // Fetch messages from all status providers
-            const statusMessages = await this.fetchStatusProviderMessages();
+            const statusMessages =
+                props.includeStatusMessages === false
+                    ? []
+                    : await this.fetchStatusProviderMessages();
 
             // Combine status provider messages with static messages
             // Status provider messages take priority (appear first)

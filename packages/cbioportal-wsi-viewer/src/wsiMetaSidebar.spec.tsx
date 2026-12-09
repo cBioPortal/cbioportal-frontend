@@ -4,12 +4,11 @@
 import * as React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import {
-    splitImageNotice,
     WsiMetaSidebar,
-    wsiImageNoticeDismissedKey,
     wsiSidebarSectionCollapsedKey,
     wsiSidebarSectionExpandedKey,
 } from './wsiMetaSidebar';
+import { splitImageNotice, wsiImageNoticeDismissedKey } from './wsiImageNotice';
 import { WsiClinicalRow } from './wsiViewerTypes';
 
 function renderSidebarJson(clinicalRows?: WsiClinicalRow[]): string {
