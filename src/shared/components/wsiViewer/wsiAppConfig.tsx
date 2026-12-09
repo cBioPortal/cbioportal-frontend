@@ -10,7 +10,14 @@ import { useWsiClinicalRows, WsiPatientClinicalData } from './wsiClinicalRows';
 const WSI_OSD_PREFIX_URL = '/reactapp/osd-images/';
 
 function renderWsiLoading() {
-    return <LoadingIndicator isLoading={true} center={true} size="big" />;
+    return (
+        <LoadingIndicator
+            isLoading={true}
+            center={true}
+            size="big"
+            noFade={true}
+        />
+    );
 }
 
 /** Viewer services from the portal configuration, installed at startup. */
@@ -71,8 +78,12 @@ export function AppWsiViewer({
     return (
         <React.Suspense
             fallback={
-                <div role="status" data-testid="wsi-viewer-loading">
-                    Loading pathology slides…
+                <div
+                    role="status"
+                    aria-label="Loading pathology slides"
+                    data-testid="wsi-viewer-loading"
+                >
+                    {renderWsiLoading()}
                 </div>
             }
         >
