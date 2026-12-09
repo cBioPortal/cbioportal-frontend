@@ -79,6 +79,13 @@ describe('ComparisonGroupManagerUtils', () => {
             assert.deepEqual(names('Group 3'), []);
             assert.deepEqual(names('TP73'), []);
         });
+        it('does not fuzzy match a group with a different short word', () => {
+            assert.deepEqual(names('Group C'), []);
+        });
+        it('requires every word of the filter to match', () => {
+            assert.deepEqual(names('lung nsclc'), ['Lung (NSCLC) group']);
+            assert.deepEqual(names('lung adeno'), []);
+        });
         it('returns nothing for a numbered group that does not exist', () => {
             const clusters = _.range(20).map(i => ({ name: `Cluster ${i}` }));
             const clusterNames = (filter: string) =>
