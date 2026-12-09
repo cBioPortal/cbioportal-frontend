@@ -136,6 +136,41 @@ function asksForCopyCount(prompt: string, dsl: OqlQuery): boolean {
     ].some(a => a.type === 'cna');
 }
 
+/** Tells the model what to do with a gene's domain list. */
+function forModel(errors: Issue[], toolName: string): Issue[] {
+    return errors.map(e =>
+        e.code === 'DOMAIN_UNKNOWN'
+            ? {
+                  ...e,
+                  message: `${e.message}. If one of these is the domain the request names under another name, call ${toolName} again with its accession as the domain. If none is, call ${toolName} again with "${e.term}" unchanged: never substitute a different domain. Do not answer in text.`,
+              }
+            : e
+    );
+}
+
+/**
+ * Warns when the model picked a domain from a gene's list because the request's own name did not
+ * match one, so the user can see the request's name next to the domain used.
+ */
+function domainChoiceWarnings(
+    warnings: Issue[],
+    domainsShown: Set<string>
+): Issue[] {
+    const asked = [...domainsShown].map(k => k.split('|')[0]);
+    if (!asked.length) return [];
+    return warnings
+        .filter(w => w.code === 'DOMAIN_MAPPED' && !asked.includes(w.term!))
+        .map(w => ({
+            code: 'DOMAIN_CHOSEN',
+            path: w.path,
+            message: `the request's "${asked.join(
+                '", "'
+            )}" is not a Pfam domain name of the gene; the model chose ${
+                w.message
+            }. Please check this is the domain you mean`,
+        }));
+}
+
 /** Shown when the model ends without a query or a rejection of its own. */
 const GENERIC_REJECTION =
     'Could not turn this into a query. Please name the genes and the alterations you want, e.g. "KRAS G12C or STK11 truncating mutations".';
@@ -226,7 +261,8 @@ function residuesAsPositions(query: unknown): unknown {
 async function check(
     mode: OutputMode,
     args: any,
-    input: TranslateInput
+    input: TranslateInput,
+    domainsShown: Set<string>
 ): Promise<Checked> {
     let candidate: unknown =
         mode === 'dsl' ? residuesAsPositions(args?.query) : args?.query;
@@ -256,9 +292,22 @@ async function check(
     );
     if (v.valid && implausible.length)
         return { kind: 'repairable', errors: implausible, dsl: candidate };
-    const requestErrors = v.errors.filter(
-        e => USER_ERROR_CODES.has(e.code) && writtenByUser(e.term, input.prompt)
+    // An unmatched domain goes back once with the gene's domain list; named again, the gene
+    // does not have it.
+    const domainKey = (e: Issue) => `${e.term}|${e.message}`;
+    const unknownDomains = v.errors.filter(e => e.code === 'DOMAIN_UNKNOWN');
+    const repeatedDomains = unknownDomains.filter(e =>
+        domainsShown.has(domainKey(e))
     );
+    unknownDomains.forEach(e => domainsShown.add(domainKey(e)));
+    const requestErrors = [
+        ...v.errors.filter(
+            e =>
+                USER_ERROR_CODES.has(e.code) &&
+                writtenByUser(e.term, input.prompt)
+        ),
+        ...repeatedDomains,
+    ];
     if (requestErrors.length) {
         // Keep the parts of the request that are fine and report what was left out.
         const pruned = v.dsl ? pruneQuery(v.dsl, requestErrors) : null;
@@ -519,6 +568,7 @@ export async function translate(
         usage,
     });
     let copyCountApproximated = false;
+    const domainsShown = new Set<string>();
 
     for (let submits = 0; submits < MAX_SUBMITS; submits++) {
         const response = await generateText({
@@ -570,7 +620,7 @@ export async function translate(
         }
         messages.push(...response.response.messages);
 
-        const checked = await check(mode, call.input, input);
+        const checked = await check(mode, call.input, input, domainsShown);
         lastDsl = checked.dsl;
         if (checked.kind === 'request') {
             lastErrors = checked.errors;
@@ -599,7 +649,10 @@ export async function translate(
                     toolResult(
                         c,
                         c === call
-                            ? { valid: false, errors: checked.errors }
+                            ? {
+                                  valid: false,
+                                  errors: forModel(checked.errors, toolName),
+                              }
                             : {
                                   valid: false,
                                   errors: [
@@ -648,10 +701,14 @@ export async function translate(
                 input,
                 rt.oql,
                 checked.dsl,
-                copyCountApproximated ||
+                [
+                    ...checked.warnings,
+                    ...domainChoiceWarnings(checked.warnings, domainsShown),
+                    ...(copyCountApproximated ||
                     asksForCopyCount(input.prompt, checked.dsl)
-                    ? [...checked.warnings, COPY_COUNT_NOTE]
-                    : checked.warnings,
+                        ? [COPY_COUNT_NOTE]
+                        : []),
+                ],
                 checked.leftOut
             ),
             trace,

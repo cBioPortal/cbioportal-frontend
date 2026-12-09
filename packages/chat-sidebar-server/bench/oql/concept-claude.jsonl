@@ -1,6 +1,7 @@
-{"id": "c1", "prompt": "PIK3CA helical domain mutations", "expectWarning": "UNVERIFIED_NUMBERS", "category": "domain"}
-{"id": "c2", "prompt": "EGFR kinase domain mutations", "expectWarning": "UNVERIFIED_NUMBERS", "category": "domain"}
-{"id": "c3", "prompt": "TP53 DNA-binding domain mutations", "expectWarning": "UNVERIFIED_NUMBERS", "category": "domain"}
+{"id": "c1", "prompt": "PIK3CA helical domain mutations", "expected": "PIK3CA: (520-703)", "expectWarning": "DOMAIN_MAPPED", "category": "domain"}
+{"id": "c2", "prompt": "EGFR kinase domain mutations", "expected": "EGFR: (713-965)", "expectWarning": "DOMAIN_MAPPED", "category": "domain"}
+{"id": "c2m", "prompt": "MET kinase domain mutations", "expected": "MET: (1078-1336)", "expectWarning": "DOMAIN_MAPPED", "category": "domain"}
+{"id": "c3", "prompt": "TP53 DNA-binding domain mutations", "expected": "TP53: (95-288)", "expectWarning": "DOMAIN_MAPPED", "category": "domain"}
 {"id": "c4", "prompt": "KRAS hotspot mutations", "category": "hotspot", "expected": "KRAS: MUT_DRIVER"}
 {"id": "c5", "prompt": "IDH2 hotspots", "category": "hotspot", "expected": "IDH2: MUT_DRIVER"}
 {"id": "c6", "prompt": "ERBB2 amplification with more than 6 copies", "expected": "ERBB2: AMP", "expectWarning": "COPY_COUNT_APPROXIMATED", "category": "copy_count"}

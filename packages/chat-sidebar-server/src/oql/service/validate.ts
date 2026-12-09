@@ -5,6 +5,13 @@ import {
     OqlQuery,
     schemaIssues,
 } from '../dsl/index.js';
+import {
+    PfamDomain,
+    canonicalDomains,
+    lacksKinase,
+    listDomains,
+    matchDomain,
+} from './domains.js';
 import { resolveGenes } from './genes.js';
 import { studyDataTypes } from './studies.js';
 import {
@@ -34,6 +41,7 @@ export const USER_ERROR_CODES = new Set([
     'CROSS_STUDY_UNSUPPORTED',
     'EXON_UNKNOWN',
     'EXON_NONCODING',
+    'DOMAIN_ABSENT',
     'STUDY_UNKNOWN',
 ]);
 
@@ -247,6 +255,86 @@ export async function validateQuery(
         })
     );
 
+    // Domains: OQL has no domain syntax, so each DOMAIN modifier becomes the residue range of that
+    // Pfam domain on the gene's canonical transcript. A domain with several copies becomes one
+    // alteration per copy once the query is otherwise valid.
+    const domainCopies = new Map<Alteration, PfamDomain[]>();
+    await Promise.all(
+        alts.map(async ({ alt, path, track }) => {
+            if (alt.type !== 'mutation') return;
+            const mod = alt.modifiers?.find(m => m.type === 'DOMAIN');
+            if (!mod || mod.type !== 'DOMAIN') return;
+            if (!track) {
+                errors.push({
+                    code: 'DOMAIN_NEEDS_GENE',
+                    path,
+                    message:
+                        'a domain only makes sense on a gene track, not in DATATYPES',
+                });
+                return;
+            }
+            if (badGenes.has(track.gene)) return;
+            const table = await canonicalDomains(track.gene);
+            if (!table) {
+                errors.push({
+                    code: 'NO_PROTEIN',
+                    term: track.gene,
+                    path,
+                    message: `no domain annotation available for ${track.gene}`,
+                });
+                return;
+            }
+            if (lacksKinase(table, mod.domain)) {
+                errors.push({
+                    code: 'DOMAIN_ABSENT',
+                    term: mod.domain,
+                    path,
+                    message: `${track.gene} has no kinase domain on ${
+                        table.transcriptId
+                    }; its Pfam domains are ${listDomains(table) || 'none'}`,
+                });
+                return;
+            }
+            const copies = matchDomain(table, mod.domain);
+            if (!copies) {
+                errors.push({
+                    code: 'DOMAIN_UNKNOWN',
+                    term: mod.domain,
+                    path,
+                    message: table.domains.length
+                        ? `"${
+                              mod.domain
+                          }" does not name exactly one Pfam domain of ${
+                              track.gene
+                          } on ${
+                              table.transcriptId
+                          }. Its domains (Pfam accession, name, description: residues) are ${listDomains(
+                              table
+                          )}`
+                        : `${track.gene} has no Pfam domains on ${table.transcriptId}`,
+                });
+                return;
+            }
+            domainCopies.set(alt, copies);
+            for (const c of copies) lookedUp.push(c.start, c.end);
+            const d = copies[0];
+            warnings.push({
+                code: 'DOMAIN_MAPPED',
+                term: mod.domain,
+                path,
+                message: `${track.gene} ${
+                    /^PF\d{5}$/i.test(mod.domain) ? '' : `${mod.domain} `
+                }domain = Pfam ${d.accession} ${d.name} (${
+                    d.description
+                }), residues ${copies
+                    .map(c => `${c.start}-${c.end}`)
+                    .join(', ')}${
+                    copies.length > 1 ? ` (${copies.length} copies)` : ''
+                } on ${table.transcriptId}`,
+            });
+        })
+    );
+
     // Variants and residue ranges, checked against the (resolved) track gene's canonical protein
     const variantChecks = alts.map(async ({ alt, path, track }) => {
         if (alt.type !== 'mutation' || !track || badGenes.has(track.gene))
@@ -348,5 +436,31 @@ export async function validateQuery(
     })();
 
     await Promise.all([...variantChecks, studyCheck]);
+    if (errors.length === 0 && domainCopies.size)
+        expandDomains(dsl, domainCopies);
     return { valid: errors.length === 0, dsl, errors, warnings, lookedUp };
+}
+
+/** Replaces each DOMAIN modifier with its residue range, one alteration per domain copy. */
+function expandDomains(
+    dsl: OqlQuery,
+    copies: Map<Alteration, PfamDomain[]>
+): void {
+    const expand = (t: GeneTrack) => {
+        t.alterations = t.alterations.flatMap(a => {
+            const found = copies.get(a);
+            if (!found || a.type !== 'mutation') return [a];
+            return found.map(c => ({
+                ...a,
+                modifiers: (a.modifiers ?? []).map(m =>
+                    m.type === 'DOMAIN'
+                        ? { type: 'RANGE' as const, start: c.start, end: c.end }
+                        : m
+                ),
+            }));
+        });
+    };
+    for (const t of dsl.tracks)
+        if (t.kind === 'gene') expand(t);
+        else t.genes.forEach(expand);
 }
