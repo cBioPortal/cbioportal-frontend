@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import {
     ASCN_CHART_HORIZONTAL_MARGIN,
     CHROMOSOME_KEYS,
@@ -15,16 +16,19 @@ interface IAscnCallHeatmapProps {
     segments: AscnSegment[];
     layout: AscnGenomeLayout;
     sampleKeys: string[];
-    sampleLabels: { [sampleKey: string]: string };
     mode: AscnFrequencyMode;
     onSortAtPosition?: (chromosome: string, position: number) => void;
     width?: number;
     rowHeight?: number;
+    maxHeight: number;
 }
 
 const MARGIN = { top: 26, bottom: 30, ...ASCN_CHART_HORIZONTAL_MARGIN };
 const LEGEND_TITLE_HEIGHT = 18;
 const LEGEND_ROW_HEIGHT = 18;
+// Rows rendered beyond the viewport, and the scroll step that triggers a redraw.
+const ROW_BUFFER = 40;
+const SCROLL_STEP_ROWS = 20;
 
 /**
  * Per-sample, per-segment CN call track laid out across a concatenated,
@@ -32,10 +36,55 @@ const LEGEND_ROW_HEIGHT = 18;
  * colored by each segment's discrete CN call (segments must already be
  * reclassified for the plotting mode and cf threshold).
  */
+interface IContextMenu {
+    x: number;
+    y: number;
+    chromosome: string;
+    position: number;
+}
+
 export default class AscnCallHeatmap extends React.PureComponent<
     IAscnCallHeatmapProps,
-    {}
+    { menu?: IContextMenu; scrollTop: number }
 > {
+    state: { menu?: IContextMenu; scrollTop: number } = { scrollTop: 0 };
+
+    private groupedSegments?: {
+        source: AscnSegment[];
+        bySample: Map<string, AscnSegment[]>;
+    };
+
+    private getSegmentsBySample() {
+        const { segments } = this.props;
+        if (this.groupedSegments?.source !== segments) {
+            const bySample = new Map<string, AscnSegment[]>();
+            for (const seg of segments) {
+                if (
+                    seg.call === 'DIPLOID' ||
+                    !CHROMOSOME_KEYS.has(seg.chromosome)
+                ) {
+                    continue;
+                }
+                const list = bySample.get(seg.sampleKey);
+                if (list) {
+                    list.push(seg);
+                } else {
+                    bySample.set(seg.sampleKey, [seg]);
+                }
+            }
+            this.groupedSegments = { source: segments, bySample };
+        }
+        return this.groupedSegments.bySample;
+    }
+
+    private onScroll = (e: React.UIEvent<HTMLDivElement>) => {
+        const step = this.props.rowHeight! * SCROLL_STEP_ROWS;
+        const scrollTop = Math.floor(e.currentTarget.scrollTop / step) * step;
+        if (scrollTop !== this.state.scrollTop) {
+            this.setState({ scrollTop });
+        }
+    };
+
     public static defaultProps = {
         width: 1400,
         rowHeight: 9,
@@ -58,53 +107,109 @@ export default class AscnCallHeatmap extends React.PureComponent<
                 : undefined;
         if (hit) {
             e.preventDefault();
-            onSortAtPosition(hit.chromosome, hit.position);
+            this.setState({
+                menu: {
+                    x: e.clientX,
+                    y: e.clientY,
+                    chromosome: hit.chromosome,
+                    position: hit.position,
+                },
+            });
         }
     };
 
-    render() {
+    private closeMenu = () => this.setState({ menu: undefined });
+
+    private sortFromMenu() {
+        const { menu } = this.state;
+        if (menu) {
+            this.props.onSortAtPosition!(menu.chromosome, menu.position);
+        }
+        this.closeMenu();
+    }
+
+    private renderMenu() {
+        const { menu } = this.state;
+        if (!menu) {
+            return null;
+        }
+        const where = `chr${menu.chromosome}:${Math.round(
+            menu.position
+        ).toLocaleString()}`;
+        return (
+            <>
+                <div
+                    style={{ position: 'fixed', inset: 0, zIndex: 1999 }}
+                    onClick={this.closeMenu}
+                    onContextMenu={e => {
+                        e.preventDefault();
+                        this.closeMenu();
+                    }}
+                />
+                <div
+                    style={{
+                        position: 'fixed',
+                        left: menu.x,
+                        top: menu.y,
+                        zIndex: 2000,
+                        minWidth: 110,
+                        background: '#fff',
+                        border: '1px solid #666',
+                        borderRadius: 4,
+                        boxShadow: '0 2px 6px rgba(0,0,0,0.2)',
+                        fontFamily: 'Helvetica, Arial, sans-serif',
+                        fontSize: 13,
+                    }}
+                >
+                    <div
+                        style={{
+                            height: 24,
+                            background: '#eee',
+                            borderBottom: '1px solid #ddd',
+                            borderRadius: '4px 4px 0 0',
+                            textAlign: 'right',
+                            padding: '0 4px',
+                            color: '#888',
+                            fontSize: 18,
+                            lineHeight: '24px',
+                            cursor: 'pointer',
+                        }}
+                        title={where}
+                        onClick={this.closeMenu}
+                    >
+                        ✖
+                    </div>
+                    <div
+                        style={{ padding: '2px 8px', cursor: 'pointer' }}
+                        onMouseEnter={e =>
+                            (e.currentTarget.style.background = '#efefef')
+                        }
+                        onMouseLeave={e =>
+                            (e.currentTarget.style.background = '')
+                        }
+                        onClick={() => this.sortFromMenu()}
+                    >
+                        Sort by value
+                    </div>
+                </div>
+            </>
+        );
+    }
+
+    private renderSvg(allRows: boolean) {
         const {
-            segments,
             layout,
             sampleKeys,
-            sampleLabels,
             mode,
             width,
             rowHeight,
+            maxHeight,
         } = this.props;
         const plotWidth = width! - MARGIN.left - MARGIN.right;
         const plotHeight = sampleKeys.length * rowHeight!;
 
         const xScale = (genomePos: number) =>
             (genomePos / layout.totalGenome) * plotWidth;
-
-        const sampleIndex: { [sampleKey: string]: number } = {};
-        sampleKeys.forEach((key, i) => (sampleIndex[key] = i));
-
-        // Diploid segments are not drawn; the plot background has their color.
-        const rects = segments
-            .filter(
-                seg =>
-                    seg.call !== 'DIPLOID' &&
-                    CHROMOSOME_KEYS.has(seg.chromosome) &&
-                    sampleIndex[seg.sampleKey] !== undefined
-            )
-            .map((seg, i) => {
-                const offset = layout.chrOffsets[seg.chromosome];
-                const x = xScale(offset + seg.start);
-                const xEnd = xScale(offset + seg.end);
-                const y = sampleIndex[seg.sampleKey] * rowHeight!;
-                return (
-                    <rect
-                        key={i}
-                        x={x}
-                        y={y}
-                        width={Math.max(0.5, xEnd - x)}
-                        height={rowHeight}
-                        fill={CALL_COLORS[seg.call || 'NA']}
-                    />
-                );
-            });
 
         const chrLines = layout.chromosomes.map(chr => {
             const x = xScale(layout.chrOffsets[chr]);
@@ -136,18 +241,6 @@ export default class AscnCallHeatmap extends React.PureComponent<
             );
         });
 
-        const sampleRowLabels = sampleKeys.map((key, i) => (
-            <text
-                key={key}
-                x={-6}
-                y={i * rowHeight! + rowHeight! - 1.5}
-                fontSize={5.5}
-                textAnchor="end"
-            >
-                {sampleLabels[key]}
-            </text>
-        ));
-
         const legendItems = CALL_LEGEND_ORDER[mode];
         const legendHeight =
             LEGEND_TITLE_HEIGHT + legendItems.length * LEGEND_ROW_HEIGHT;
@@ -158,11 +251,52 @@ export default class AscnCallHeatmap extends React.PureComponent<
         const plotOffset = (blockHeight - plotBlockHeight) / 2;
         const svgHeight = MARGIN.top + blockHeight;
 
+        // Only rows near the viewport are drawn. Diploid segments are not
+        // drawn; the plot background has their color.
+        const bySample = this.getSegmentsBySample();
+        const firstRow = allRows
+            ? 0
+            : Math.max(
+                  0,
+                  Math.floor(
+                      (this.state.scrollTop - MARGIN.top - plotOffset) /
+                          rowHeight!
+                  ) - ROW_BUFFER
+              );
+        const lastRow = allRows
+            ? sampleKeys.length
+            : Math.min(
+                  sampleKeys.length,
+                  firstRow +
+                      Math.ceil(maxHeight / rowHeight!) +
+                      2 * ROW_BUFFER +
+                      SCROLL_STEP_ROWS
+              );
+        const rects: JSX.Element[] = [];
+        for (let row = firstRow; row < lastRow; row++) {
+            for (const seg of bySample.get(sampleKeys[row]) || []) {
+                const offset = layout.chrOffsets[seg.chromosome];
+                const x = xScale(offset + seg.start);
+                const xEnd = xScale(offset + seg.end);
+                rects.push(
+                    <rect
+                        key={`${row}-${seg.start}-${seg.chromosome}`}
+                        x={x}
+                        y={row * rowHeight!}
+                        width={Math.max(0.5, xEnd - x)}
+                        height={rowHeight}
+                        fill={CALL_COLORS[seg.call || 'NA']}
+                    />
+                );
+            }
+        }
+
         return (
             <svg
+                xmlns="http://www.w3.org/2000/svg"
                 width={width}
                 height={svgHeight}
-                onContextMenu={this.onContextMenu}
+                onContextMenu={allRows ? undefined : this.onContextMenu}
             >
                 <text
                     x={MARGIN.left}
@@ -185,7 +319,6 @@ export default class AscnCallHeatmap extends React.PureComponent<
                     />
                     {rects}
                     {chrLines}
-                    {sampleRowLabels}
                     <rect
                         x={0}
                         y={0}
@@ -235,6 +368,32 @@ export default class AscnCallHeatmap extends React.PureComponent<
                     ))}
                 </g>
             </svg>
+        );
+    }
+
+    /** Full-height svg (all samples) for image downloads. */
+    public getSvgForDownload(): SVGElement {
+        const markup = renderToStaticMarkup(this.renderSvg(true));
+        return (new DOMParser().parseFromString(markup, 'image/svg+xml')
+            .documentElement as unknown) as SVGElement;
+    }
+
+    render() {
+        return (
+            <div
+                style={{
+                    marginBottom: 15,
+                    marginLeft: -15,
+                    marginRight: -15,
+                    paddingLeft: 15,
+                    overflow: 'auto',
+                    maxHeight: this.props.maxHeight,
+                }}
+                onScroll={this.onScroll}
+            >
+                {this.renderMenu()}
+                {this.renderSvg(false)}
+            </div>
         );
     }
 }

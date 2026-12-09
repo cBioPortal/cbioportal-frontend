@@ -12,10 +12,17 @@ import {
     getWgdResolver,
     reclassifySegments,
     EMPTY_ASCN_DATASET,
+    AscnDataset,
+    AscnSegment,
 } from './AscnDataUtils';
 import AscnGenomeFrequencyChart from './AscnGenomeFrequencyChart';
 import AscnCfSlider from './AscnCfSlider';
 import AscnCallHeatmap from './AscnCallHeatmap';
+import {
+    DownloadControls,
+    DownloadControlOption,
+} from 'cbioportal-frontend-commons';
+import { getServerConfig } from 'config/config';
 import WindowStore from 'shared/components/window/WindowStore';
 import LoadingIndicator from 'shared/components/loadingIndicator/LoadingIndicator';
 import { StudyViewPageStore } from '../../StudyViewPageStore';
@@ -33,10 +40,9 @@ export default class AscnCohortView extends React.Component<
     { store: StudyViewPageStore },
     {}
 > {
-    @observable private mode: AscnFrequencyMode = 'gain';
-    @observable private cfThreshold: number = 0;
-    @observable.ref private sortKey: AscnSortKey = { type: 'sampleId' };
-    @observable private flipWgd: boolean = false;
+    private get controls() {
+        return this.props.store.ascnCohortControls;
+    }
 
     constructor(props: { store: StudyViewPageStore }) {
         super(props);
@@ -55,16 +61,41 @@ export default class AscnCohortView extends React.Component<
         return this.props.store.ascnDataset.result || EMPTY_ASCN_DATASET;
     }
 
+    // Kept across tab switches (the view unmounts, dropping computed caches).
+    private static callCache?: {
+        dataset: AscnDataset;
+        flipWgd: boolean;
+        segments: AscnSegment[];
+        badHomdel: Set<string>;
+    };
+
+    @computed get callCacheEntry() {
+        const cache = AscnCohortView.callCache;
+        if (
+            cache &&
+            cache.dataset === this.ascnData &&
+            cache.flipWgd === this.controls.flipWgd
+        ) {
+            return cache;
+        }
+        return (AscnCohortView.callCache = {
+            dataset: this.ascnData,
+            flipWgd: this.controls.flipWgd,
+            segments: assignCnCall(
+                this.ascnData.segments,
+                this.ascnData.samples,
+                this.controls.flipWgd
+            ),
+            badHomdel: getBadHomdelSamples(this.ascnData.segments),
+        });
+    }
+
     @computed get segmentsWithCall() {
-        return assignCnCall(
-            this.ascnData.segments,
-            this.ascnData.samples,
-            this.flipWgd
-        );
+        return this.callCacheEntry.segments;
     }
 
     @computed get badHomdelSamples() {
-        return getBadHomdelSamples(this.ascnData.segments);
+        return this.callCacheEntry.badHomdel;
     }
 
     // Calls reclassified for the plotting mode and CF/purity threshold,
@@ -72,39 +103,36 @@ export default class AscnCohortView extends React.Component<
     @computed get displayedSegments() {
         return reclassifySegments(
             this.segmentsWithCall,
-            this.mode,
-            this.cfThreshold
+            this.controls.mode,
+            this.controls.cfThreshold
         );
     }
 
     @computed get sortedSampleKeys() {
+        const bySegment = this.controls.sortKey.type === 'position';
         return sortSampleIds(
             this.ascnData.samples,
-            this.segmentsWithCall,
-            this.mode,
-            this.cfThreshold,
-            this.sortKey,
+            bySegment ? this.segmentsWithCall : [],
+            this.controls.mode,
+            bySegment ? this.controls.cfThreshold : 0,
+            this.controls.sortKey,
             getWgdResolver(
                 this.ascnData.segments,
                 this.ascnData.samples,
-                this.flipWgd
+                this.controls.flipWgd
             )
         );
     }
 
-    @computed get sampleLabels() {
-        const labels: { [sampleKey: string]: string } = {};
-        for (const s of this.ascnData.samples) {
-            labels[s.sampleKey] = s.sampleId;
-        }
-        return labels;
-    }
-
     @computed get sortLabel() {
-        return this.sortKey.type === 'position'
-            ? `call at chr${this.sortKey.chromosome}:${Math.round(
-                  this.sortKey.position
-              ).toLocaleString()}`
+        return this.controls.sortKey.type === 'position'
+            ? `chr${this.controls.sortKey.chromosome}:${Math.round(
+                  this.controls.sortKey.position
+              ).toLocaleString()} (${
+                  this.controls.sortKey.descending
+                      ? 'high to low'
+                      : 'low to high'
+              })`
             : '';
     }
 
@@ -112,15 +140,15 @@ export default class AscnCohortView extends React.Component<
         return computeFrequencyData(
             this.displayedSegments,
             this.ascnData.layout,
-            this.mode,
+            this.controls.mode,
             this.badHomdelSamples
         );
     }
 
     @computed get cfFilterLabel() {
-        return this.cfThreshold === 0
+        return this.controls.cfThreshold === 0
             ? 'none'
-            : `≥ ${this.cfThreshold.toFixed(2)}`;
+            : `≥ ${this.controls.cfThreshold.toFixed(2)}`;
     }
 
     @computed get nFreqSamples() {
@@ -162,24 +190,48 @@ export default class AscnCohortView extends React.Component<
 
     @action.bound
     private setMode(mode: AscnFrequencyMode) {
-        this.mode = mode;
+        this.controls.mode = mode;
     }
+
+    private heatmap: AscnCallHeatmap | null = null;
+    private heatmapRef = (heatmap: AscnCallHeatmap | null) => {
+        this.heatmap = heatmap;
+    };
+
+    private frequencyContainer: HTMLDivElement | null = null;
+
+    private getFrequencySvg = () =>
+        this.frequencyContainer
+            ? this.frequencyContainer.querySelector('svg')
+            : null;
+
+    private getHeatmapSvg = () =>
+        this.heatmap ? this.heatmap.getSvgForDownload() : null;
 
     @action.bound
     private onSortSelect(e: React.ChangeEvent<HTMLSelectElement>) {
-        this.sortKey = {
+        this.controls.sortKey = {
             type: e.target.value as 'sampleId' | 'wgd' | 'purity',
         };
     }
 
     @action.bound
     private sortAtPosition(chromosome: string, position: number) {
-        this.sortKey = { type: 'position', chromosome, position };
+        // Like IGV, repeating the sort reverses its direction.
+        const previous = this.controls.sortKey;
+        const descending =
+            previous.type === 'position' ? !previous.descending : true;
+        this.controls.sortKey = {
+            type: 'position',
+            chromosome,
+            position,
+            descending,
+        };
     }
 
     @action.bound
     private toggleFlipWgd() {
-        this.flipWgd = !this.flipWgd;
+        this.controls.flipWgd = !this.controls.flipWgd;
     }
 
     @computed get hasEstimatedPurity() {
@@ -188,12 +240,12 @@ export default class AscnCohortView extends React.Component<
 
     @action.bound
     private onCfThresholdChange(value: number) {
-        this.cfThreshold = value;
+        this.controls.cfThreshold = value;
     }
 
     private modeButtonClass(mode: AscnFrequencyMode) {
         return `btn btn-sm ${
-            this.mode === mode ? 'btn-primary' : 'btn-default'
+            this.controls.mode === mode ? 'btn-primary' : 'btn-default'
         }`;
     }
 
@@ -282,13 +334,13 @@ export default class AscnCohortView extends React.Component<
                         <select
                             className="form-control input-sm"
                             style={{ width: 'auto' }}
-                            value={this.sortKey.type}
+                            value={this.controls.sortKey.type}
                             onChange={this.onSortSelect}
                         >
                             <option value="sampleId">Sample ID</option>
                             <option value="wgd">ASCN_WGD</option>
                             <option value="purity">ASCN_PURITY</option>
-                            {this.sortKey.type === 'position' && (
+                            {this.controls.sortKey.type === 'position' && (
                                 <option value="position" disabled>
                                     {this.sortLabel}
                                 </option>
@@ -303,7 +355,7 @@ export default class AscnCohortView extends React.Component<
                     >
                         <input
                             type="checkbox"
-                            checked={this.flipWgd}
+                            checked={this.controls.flipWgd}
                             onChange={this.toggleFlipWgd}
                         />{' '}
                         Flip WGD
@@ -311,7 +363,7 @@ export default class AscnCohortView extends React.Component<
 
                     <AscnCfSlider
                         label="CF/purity:"
-                        value={this.cfThreshold}
+                        value={this.controls.cfThreshold}
                         onChange={this.onCfThresholdChange}
                         disabled={!this.hasEstimatedPurity}
                     />
@@ -325,7 +377,27 @@ export default class AscnCohortView extends React.Component<
                         background: '#fff',
                     }}
                 >
-                    <strong>ASCN Cohort — CN Calls &amp; Frequency</strong>
+                    <div
+                        style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                        }}
+                    >
+                        <strong>ASCN Cohort — CN Calls &amp; Frequency</strong>
+                        <DownloadControls
+                            filename={`${this.props.store.downloadFilenamePrefix}ascn_cohort_heatmap`}
+                            buttons={['SVG', 'PNG', 'PDF']}
+                            getSvg={this.getHeatmapSvg}
+                            showDownload={
+                                getServerConfig()
+                                    .skin_hide_download_controls ===
+                                DownloadControlOption.SHOW_ALL
+                            }
+                            type="button"
+                            dontFade={true}
+                        />
+                    </div>
                     <div
                         style={{
                             color: '#666',
@@ -336,35 +408,42 @@ export default class AscnCohortView extends React.Component<
                     >
                         {nSamples} samples (heatmap) | {this.nFreqSamples}{' '}
                         samples (frequency{excludedSuffix}) | CF/purity filter:{' '}
-                        {this.cfFilterLabel} | chromosomes 1-22, X
+                        {this.cfFilterLabel} | chromosomes 1-22, X | right-click
+                        the heatmap to sort samples by value at a position
                     </div>
+
+                    <AscnCallHeatmap
+                        ref={this.heatmapRef}
+                        segments={this.displayedSegments}
+                        layout={this.ascnData.layout}
+                        sampleKeys={this.sortedSampleKeys}
+                        mode={this.controls.mode}
+                        onSortAtPosition={this.sortAtPosition}
+                        width={this.chartWidth}
+                        maxHeight={WindowStore.size.height * 0.7}
+                    />
 
                     <div
-                        style={{
-                            marginBottom: 15,
-                            marginLeft: -15,
-                            marginRight: -15,
-                            paddingLeft: 15,
-                            overflow: 'auto',
-                            maxHeight: WindowStore.size.height * 0.7,
-                        }}
+                        style={{ overflowX: 'auto', position: 'relative' }}
+                        ref={el => (this.frequencyContainer = el)}
                     >
-                        <AscnCallHeatmap
-                            segments={this.displayedSegments}
-                            layout={this.ascnData.layout}
-                            sampleKeys={this.sortedSampleKeys}
-                            sampleLabels={this.sampleLabels}
-                            mode={this.mode}
-                            onSortAtPosition={this.sortAtPosition}
-                            width={this.chartWidth}
+                        <DownloadControls
+                            filename={`${this.props.store.downloadFilenamePrefix}ascn_cohort_frequency`}
+                            buttons={['SVG', 'PNG', 'PDF']}
+                            getSvg={this.getFrequencySvg}
+                            showDownload={
+                                getServerConfig()
+                                    .skin_hide_download_controls ===
+                                DownloadControlOption.SHOW_ALL
+                            }
+                            type="button"
+                            dontFade={true}
+                            style={{ position: 'absolute', top: 4, right: 4 }}
                         />
-                    </div>
-
-                    <div style={{ overflowX: 'auto' }}>
                         <AscnGenomeFrequencyChart
                             data={this.frequencyData}
                             layout={this.ascnData.layout}
-                            mode={this.mode}
+                            mode={this.controls.mode}
                             width={this.chartWidth}
                         />
                     </div>

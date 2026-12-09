@@ -2,6 +2,10 @@ import * as React from 'react';
 import { observer } from 'mobx-react';
 import { action, computed, observable, makeObservable } from 'mobx';
 
+import { DownloadControlOption } from 'cbioportal-frontend-commons';
+import CNSegmentsDownloader from 'shared/components/cnSegments/CNSegmentsDownloader';
+import { getServerConfig } from 'config/config';
+import { CopyNumberSeg } from 'cbioportal-ts-api-client';
 import LoadingIndicator from 'shared/components/loadingIndicator/LoadingIndicator';
 import AscnCfSlider from './AscnCfSlider';
 import WindowStore from 'shared/components/window/WindowStore';
@@ -11,6 +15,8 @@ import {
     AscnSegment,
     CHROMOSOME_KEYS,
     EMPTY_ASCN_DATASET,
+    filterAscnSegments,
+    generateAscnSegmentFileContent,
 } from './AscnDataUtils';
 import {
     CN_COLORS,
@@ -28,6 +34,10 @@ const SAMPLE_GAP = 10;
 const HEADER_HEIGHT = 18;
 const SAMPLE_HEIGHT = 3 * TRACK_HEIGHT + 2 * TRACK_GAP;
 const CF_GRADIENT_STEPS = 10;
+// Samples rendered beyond the viewport, and the scroll step (in samples)
+// that triggers a redraw.
+const SAMPLE_BUFFER = 8;
+const SCROLL_STEP_SAMPLES = 4;
 
 type TrackKey = 'A' | 'B' | 'CF';
 
@@ -42,8 +52,8 @@ export default class AscnMultiSampleAllelesView extends React.Component<
     { store: StudyViewPageStore },
     {}
 > {
-    @observable private cfThreshold: number = 0;
     @observable.ref private tooltip: ITooltip | undefined = undefined;
+    @observable private firstSample: number = 0;
 
     constructor(props: { store: StudyViewPageStore }) {
         super(props);
@@ -72,9 +82,18 @@ export default class AscnMultiSampleAllelesView extends React.Component<
         return bySample;
     }
 
+    private getSegFileContent = (segments: CopyNumberSeg[]) => {
+        const sampleKeys = new Set(this.data.samples.map(s => s.sampleKey));
+        return generateAscnSegmentFileContent(
+            filterAscnSegments(
+                this.props.store.cnSegments.result || []
+            ).filter(seg => sampleKeys.has(seg.uniqueSampleKey))
+        );
+    };
+
     @action.bound
     private onThresholdChange(value: number) {
-        this.cfThreshold = value;
+        this.props.store.ascnSamplesControls.cfThreshold = value;
     }
 
     @action.bound
@@ -122,7 +141,12 @@ export default class AscnMultiSampleAllelesView extends React.Component<
         const offsets = this.data.layout.chrOffsets;
         const rects: JSX.Element[] = [];
         segments.forEach((seg, i) => {
-            if (!passesCellularFractionFilter(seg, this.cfThreshold)) {
+            if (
+                !passesCellularFractionFilter(
+                    seg,
+                    this.props.store.ascnSamplesControls.cfThreshold
+                )
+            ) {
                 return;
             }
             let fill: string;
@@ -168,11 +192,41 @@ export default class AscnMultiSampleAllelesView extends React.Component<
         return rects;
     }
 
-    // Cached so that tooltip updates don't rebuild every track.
-    @computed get sampleRows() {
-        return this.sortedSamples.map((sample, i) =>
-            this.renderSample(sample, i)
+    @computed get viewportSamples() {
+        return Math.ceil(
+            (WindowStore.size.height * 0.7) / (SAMPLE_HEIGHT + SAMPLE_GAP)
         );
+    }
+
+    // Only samples near the viewport are rendered, and the result is cached so
+    // that tooltip updates don't rebuild every track.
+    @computed get sampleRows() {
+        const first = Math.max(0, this.firstSample - SAMPLE_BUFFER);
+        const last = Math.min(
+            this.sortedSamples.length,
+            this.firstSample +
+                this.viewportSamples +
+                SAMPLE_BUFFER +
+                SCROLL_STEP_SAMPLES
+        );
+        const rows: JSX.Element[] = [];
+        for (let i = first; i < last; i++) {
+            rows.push(this.renderSample(this.sortedSamples[i], i));
+        }
+        return rows;
+    }
+
+    @action.bound
+    private onScroll(e: React.UIEvent<HTMLDivElement>) {
+        const first =
+            Math.floor(
+                Math.max(0, e.currentTarget.scrollTop - HEADER_HEIGHT) /
+                    (SAMPLE_HEIGHT + SAMPLE_GAP) /
+                    SCROLL_STEP_SAMPLES
+            ) * SCROLL_STEP_SAMPLES;
+        if (first !== this.firstSample) {
+            this.firstSample = first;
+        }
     }
 
     private renderSample(sample: AscnSample, index: number) {
@@ -367,9 +421,22 @@ export default class AscnMultiSampleAllelesView extends React.Component<
                     <span>{`Allele-specific copy number data for ${ids.length} samples.`}</span>
                     <AscnCfSlider
                         label="Min. cellular fraction:"
-                        value={this.cfThreshold}
+                        value={this.props.store.ascnSamplesControls.cfThreshold}
                         onChange={this.onThresholdChange}
                     />
+                    <div style={{ marginLeft: 'auto' }}>
+                        <CNSegmentsDownloader
+                            buttonClassName="btn btn-sm"
+                            promise={this.props.store.cnSegments}
+                            filename={`${this.props.store.downloadFilenamePrefix}ascn_segments.seg`}
+                            generateContent={this.getSegFileContent}
+                            showDownload={
+                                getServerConfig()
+                                    .skin_hide_download_controls ===
+                                DownloadControlOption.SHOW_ALL
+                            }
+                        />
+                    </div>
                 </div>
                 <div
                     style={{
@@ -378,6 +445,7 @@ export default class AscnMultiSampleAllelesView extends React.Component<
                         overflow: 'auto',
                         maxHeight: WindowStore.size.height * 0.7,
                     }}
+                    onScroll={this.onScroll}
                 >
                     <svg
                         width={svgWidth}

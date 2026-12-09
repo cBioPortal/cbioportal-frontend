@@ -16,6 +16,7 @@ export type CNSegmentsDownloaderProps = {
     buttonClassName?: string;
     tooltipPlacement?: string;
     showDownload?: boolean;
+    generateContent?: (segments: CopyNumberSeg[]) => string;
 };
 
 @observer
@@ -70,7 +71,12 @@ export default class CNSegmentsDownloader extends React.Component<
         this.downloading = true;
 
         onMobxPromise(this.props.promise, data => {
-            fileDownload(generateSegmentFileContent(data), this.props.filename);
+            fileDownload(
+                (this.props.generateContent || generateSegmentFileContent)(
+                    data
+                ),
+                this.props.filename
+            );
             this.downloading = false;
         });
     }

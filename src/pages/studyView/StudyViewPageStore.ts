@@ -91,6 +91,10 @@ import {
     AscnSampleAttributes,
     CopyNumberSegWithAscn,
 } from './tabs/ascnSegments/AscnDataUtils';
+import {
+    AscnCohortControls,
+    AscnSamplesControls,
+} from './tabs/ascnSegments/AscnViewState';
 import { getSampleCorrectionParams } from './tabs/ascnSegments/LogRatioCorrections';
 import {
     concatMutationData,
@@ -10604,6 +10608,9 @@ export class StudyViewPageStore
         },
         {}
     );
+
+    public ascnCohortControls = new AscnCohortControls();
+    public ascnSamplesControls = new AscnSamplesControls();
 
     readonly ascnDataset = remoteData(
         {

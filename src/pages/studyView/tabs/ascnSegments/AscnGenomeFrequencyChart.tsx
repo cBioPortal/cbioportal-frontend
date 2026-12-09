@@ -162,7 +162,11 @@ export default class AscnGenomeFrequencyChart extends React.Component<
         const legendOffset = Math.max(0, (plotHeight - legendHeight) / 2);
 
         return (
-            <svg width={width} height={height}>
+            <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width={width}
+                height={height}
+            >
                 <g transform={`translate(${MARGIN.left}, ${MARGIN.top})`}>
                     <text x={0} y={-10} fontSize={13} fontWeight={600}>
                         {`${FREQUENCY_CHART_TITLES[mode]} — ${data.nSamples} samples`}
@@ -188,7 +192,7 @@ export default class AscnGenomeFrequencyChart extends React.Component<
                         Chromosome
                     </text>
                     <text
-                        transform={`translate(-40, ${plotHeight /
+                        transform={`translate(-38, ${plotHeight /
                             2}) rotate(-90)`}
                         textAnchor="middle"
                         fontSize={11}

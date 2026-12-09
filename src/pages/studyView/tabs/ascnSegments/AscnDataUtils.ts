@@ -178,7 +178,7 @@ export const CHROMOSOME_KEYS = new Set(CHROMOSOMES);
 
 // Shared left/right chart margins so both charts' genome-wide x-axes
 // (and per-chromosome gridlines) stay pixel-aligned when stacked.
-export const ASCN_CHART_HORIZONTAL_MARGIN = { left: 70, right: 150 };
+export const ASCN_CHART_HORIZONTAL_MARGIN = { left: 50, right: 150 };
 
 export const EMPTY_ASCN_DATASET: AscnDataset = {
     samples: [],
@@ -642,14 +642,60 @@ export function buildAscnDataset(
     };
 }
 
+const ASCN_SEG_HEADER = [
+    'ID',
+    'chrom',
+    'loc.start',
+    'loc.end',
+    'num.mark',
+    'seg.mean',
+    'tcn',
+    'lcn',
+    'cellular_fraction',
+    'purity',
+    'ploidy',
+    'dip_log_r',
+];
+
+/**
+ * Tab-separated .seg content with the standard segment columns followed by
+ * the ASCN columns. Missing values are written as NA.
+ */
+export function generateAscnSegmentFileContent(
+    segments: CopyNumberSegWithAscn[]
+): string {
+    const value = (v: number | null | undefined) =>
+        v === null || v === undefined ? 'NA' : v;
+    const rows = segments.map(s => [
+        s.sampleId,
+        s.chromosome,
+        s.start,
+        s.end,
+        value(s.numberOfProbes),
+        value(s.segmentMean),
+        value(s.tcn),
+        value(s.lcn),
+        value(s.cellularFraction),
+        value(s.purity),
+        value(s.ploidy),
+        value(s.dipLogR),
+    ]);
+    return [ASCN_SEG_HEADER, ...rows].map(row => row.join('\t')).join('\n');
+}
+
 export type AscnSortKey =
     | { type: 'sampleId' }
     | { type: 'wgd' }
     | { type: 'purity' }
-    | { type: 'position'; chromosome: string; position: number };
+    | {
+          type: 'position';
+          chromosome: string;
+          position: number;
+          descending: boolean;
+      };
 
-// Most to least altered, so right-click sorting puts the samples carrying
-// the clicked event first and samples without a segment there last.
+// Most to least altered. Samples without a segment at the clicked position
+// always sort last.
 const CALL_SORT_ORDER = [
     'AMP',
     'GAIN',
@@ -711,7 +757,11 @@ export function sortSampleIds(
                 const idx = CALL_SORT_ORDER.indexOf(
                     reclassifyCall(seg, mode, cfThreshold)
                 );
-                rank.set(seg.sampleKey, idx < 0 ? missing - 1 : idx);
+                const severity = idx < 0 ? missing - 1 : idx;
+                rank.set(
+                    seg.sampleKey,
+                    sort.descending ? severity : missing - 1 - severity
+                );
             }
         }
     } else {
