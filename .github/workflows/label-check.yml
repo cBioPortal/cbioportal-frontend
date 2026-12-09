@@ -8,6 +8,9 @@ on:
     types:
       - opened
       - synchronize
+      - reopened
+      - labeled
+      - unlabeled
 
 jobs:
   label-check:
@@ -31,12 +34,14 @@ jobs:
         id: check_labels
         run: |
           PR_NUMBER=$(jq -r ".number" $GITHUB_EVENT_PATH)
-          PR_LABELS=$(curl -s "https://api.github.com/repos/${{ github.repository }}/pulls/$PR_NUMBER" | \
+          PR_LABELS_STRING=$(curl -s "https://api.github.com/repos/${{ github.repository }}/pulls/$PR_NUMBER" | \
                        jq -r '.labels[].name')
+          # One label per line, so labels with spaces (e.g. "style tweak") stay whole.
+          mapfile -t PR_LABELS <<< "$PR_LABELS_STRING"
 
           mapfile -t AVAILABLE_LABELS < labels.txt
 
-          for LABEL in ${PR_LABELS[@]}; do
+          for LABEL in "${PR_LABELS[@]}"; do
             if [[ "$LABEL" == "skip-changelog" ]]; then
               echo "PR contains a valid label: skip-changelog"
               exit 0  # Valid label found, exit successfully
