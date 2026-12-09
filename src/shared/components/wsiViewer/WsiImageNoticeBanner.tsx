@@ -1,5 +1,9 @@
 import * as React from 'react';
-import { splitImageNotice, wsiImageNoticeHash } from 'cbioportal-wsi-viewer';
+import {
+    acknowledgeWsiImageNotice,
+    splitImageNotice,
+    wsiImageNoticeHash,
+} from 'cbioportal-wsi-viewer';
 import { getServerConfig } from 'config/config';
 import UserMessager, {
     IUserMessage,
@@ -9,6 +13,7 @@ import UserMessager, {
  * The portal banner message for the slide images' terms of use
  * (`wsi_image_notice`), or undefined when none is configured. Its id is tied
  * to the wording, so an acknowledged notice shows again when the text changes.
+ * Acknowledging it also dismisses the notice in the viewer's sidebar.
  */
 export function wsiImageNoticeMessage(
     notice: string | null | undefined
@@ -23,6 +28,8 @@ export function wsiImageNoticeMessage(
         dateEnd: Number.MAX_SAFE_INTEGER,
         // Only "I understand" dismisses it.
         hideClose: true,
+        // Acknowledging it also dismisses the viewer's sidebar copy.
+        onDismiss: () => acknowledgeWsiImageNotice(text),
         content: (
             <span data-testid="wsi-image-notice-banner">
                 <i className="fa fa-lock" aria-hidden="true" />{' '}

@@ -24,6 +24,8 @@ export interface IUserMessage {
      * button (e.g. an acknowledgement) is the only way to dismiss it.
      */
     hideClose?: boolean;
+    /** Called when the user dismisses the message for good (not "remind me"). */
+    onDismiss?: () => void;
 }
 
 function makeMessageKey(id: string) {
@@ -159,6 +161,7 @@ export default class UserMessager extends React.Component<
     markMessageDismissed(message: IUserMessage) {
         localStorage.setItem(makeMessageKey(message.id), 'shown');
         this.dismissed = true;
+        message.onDismiss?.();
     }
 
     @action

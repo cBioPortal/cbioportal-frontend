@@ -1,3 +1,5 @@
+import { writeWsiPanelFlag } from './wsiPanelChrome';
+
 // Words that end in a period without ending the sentence.
 const NOTICE_ABBREVIATIONS = new Set([
     'e.g',
@@ -64,4 +66,27 @@ export function wsiImageNoticeHash(notice: string): string {
 /** Storage key for a dismissed notice: tied to its text, so new wording shows again. */
 export function wsiImageNoticeDismissedKey(notice: string): string {
     return `wsiImageNoticeDismissed:${wsiImageNoticeHash(notice)}`;
+}
+
+const ACKNOWLEDGED_EVENT = 'wsiImageNoticeAcknowledged';
+
+/**
+ * Records that the user acknowledged the notice outside the viewer (the
+ * portal's banner): the sidebar callout is dismissed too, including one that
+ * is already showing.
+ */
+export function acknowledgeWsiImageNotice(notice: string): void {
+    const key = wsiImageNoticeDismissedKey(notice.trim());
+    writeWsiPanelFlag(key, true);
+    window.dispatchEvent(new CustomEvent(ACKNOWLEDGED_EVENT, { detail: key }));
+}
+
+/** Calls `listener` with the dismissal key of each acknowledged notice; returns the unsubscribe. */
+export function onWsiImageNoticeAcknowledged(
+    listener: (key: string) => void
+): () => void {
+    const handler = (event: Event) =>
+        listener((event as CustomEvent<string>).detail);
+    window.addEventListener(ACKNOWLEDGED_EVENT, handler);
+    return () => window.removeEventListener(ACKNOWLEDGED_EVENT, handler);
 }

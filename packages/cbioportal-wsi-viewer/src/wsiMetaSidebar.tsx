@@ -3,7 +3,11 @@ import { DefaultTooltip } from 'cbioportal-frontend-commons';
 
 import { WSI_THEME } from './wsiTheme';
 import { useWsiPanelFlag, WsiPanelHeader } from './wsiPanelChrome';
-import { splitImageNotice, wsiImageNoticeDismissedKey } from './wsiImageNotice';
+import {
+    onWsiImageNoticeAcknowledged,
+    splitImageNotice,
+    wsiImageNoticeDismissedKey,
+} from './wsiImageNotice';
 
 const SIDEBAR_COLORS = WSI_THEME;
 
@@ -294,12 +298,19 @@ const imageNoticeLinkStyle: React.CSSProperties = {
 };
 
 /**
- * The notice as a callout with a dismiss button. Dismissed, it stays hidden in
- * this browser (until its wording changes) behind a small link that reopens it.
+ * The notice as a callout with a dismiss button. Dismissed, here or by
+ * acknowledging the portal's banner, it stays hidden in this browser (until
+ * its wording changes) behind a small link that reopens it.
  */
 function ImageNotice({ notice }: { notice: string }) {
-    const [dismissed, setDismissed] = useWsiPanelFlag(
-        wsiImageNoticeDismissedKey(notice)
+    const key = wsiImageNoticeDismissedKey(notice);
+    const [dismissed, setDismissed] = useWsiPanelFlag(key);
+    React.useEffect(
+        () =>
+            onWsiImageNoticeAcknowledged(acknowledged => {
+                if (acknowledged === key) setDismissed(true);
+            }),
+        [key, setDismissed]
     );
     const [lead, rest] = splitImageNotice(notice);
     if (dismissed) {

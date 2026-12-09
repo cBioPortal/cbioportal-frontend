@@ -13,7 +13,12 @@ export {
 } from './wsiViewStateUtils';
 export { fetchWsiPatientHierarchy } from './wsiHierarchyFetchCache';
 export { formatSlideId, slideKeyFromSlideId } from './wsiSlideId';
-export { splitImageNotice, wsiImageNoticeHash } from './wsiImageNotice';
+export {
+    acknowledgeWsiImageNotice,
+    splitImageNotice,
+    wsiImageNoticeDismissedKey,
+    wsiImageNoticeHash,
+} from './wsiImageNotice';
 export { createPromiseCache, PromiseCache } from './wsiCacheUtils';
 export * from './wsiTheme';
 export {

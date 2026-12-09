@@ -8,7 +8,11 @@ import {
     wsiSidebarSectionCollapsedKey,
     wsiSidebarSectionExpandedKey,
 } from './wsiMetaSidebar';
-import { splitImageNotice, wsiImageNoticeDismissedKey } from './wsiImageNotice';
+import {
+    acknowledgeWsiImageNotice,
+    splitImageNotice,
+    wsiImageNoticeDismissedKey,
+} from './wsiImageNotice';
 import { WsiClinicalRow } from './wsiViewerTypes';
 
 function renderSidebarJson(clinicalRows?: WsiClinicalRow[]): string {
@@ -312,6 +316,26 @@ describe('WsiMetaSidebar image notice dismissal', () => {
                 .props.onClick();
         });
         expect(has(again, 'wsi-image-notice')).toBe(true);
+    });
+
+    it('hides the notice when it is acknowledged outside the viewer', () => {
+        let r!: TestRenderer.ReactTestRenderer;
+        act(() => {
+            r = TestRenderer.create(sidebar('Terms A. More.'));
+        });
+        // Another notice's acknowledgement leaves this one showing.
+        act(() => acknowledgeWsiImageNotice('Terms B. More.'));
+        expect(has(r, 'wsi-image-notice')).toBe(true);
+
+        act(() => acknowledgeWsiImageNotice(' Terms A. More. '));
+        expect(has(r, 'wsi-image-notice')).toBe(false);
+        expect(has(r, 'wsi-image-notice-show')).toBe(true);
+
+        let again!: TestRenderer.ReactTestRenderer;
+        act(() => {
+            again = TestRenderer.create(sidebar('Terms A. More.'));
+        });
+        expect(has(again, 'wsi-image-notice')).toBe(false);
     });
 
     it('keys the dismissal to the wording', () => {

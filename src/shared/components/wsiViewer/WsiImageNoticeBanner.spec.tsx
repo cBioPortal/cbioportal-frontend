@@ -3,6 +3,7 @@
  */
 import * as React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { wsiImageNoticeDismissedKey } from 'cbioportal-wsi-viewer';
 import UserMessager from 'shared/components/userMessager/UserMessage';
 import WsiImageNoticeBanner, {
     wsiImageNoticeMessage,
@@ -83,6 +84,10 @@ describe('WsiImageNoticeBanner', () => {
                 `portalMessageKey-${wsiImageNoticeMessage(NOTICE)!.id}`
             )
         ).toBe('shown');
+        // ... which also dismisses the viewer's sidebar copy.
+        expect(localStorage.getItem(wsiImageNoticeDismissedKey(NOTICE))).toBe(
+            '1'
+        );
         first.unmount();
 
         // A banner for other wording, mounted alongside, shows once the
