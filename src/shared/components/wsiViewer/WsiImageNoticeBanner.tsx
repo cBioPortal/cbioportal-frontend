@@ -21,6 +21,8 @@ export function wsiImageNoticeMessage(
     return {
         id: `wsi_image_notice_${wsiImageNoticeHash(text)}`,
         dateEnd: Number.MAX_SAFE_INTEGER,
+        // Only "I understand" dismisses it.
+        hideClose: true,
         content: (
             <span data-testid="wsi-image-notice-banner">
                 <i className="fa fa-lock" aria-hidden="true" />{' '}
@@ -38,7 +40,7 @@ export function wsiImageNoticeMessage(
     };
 }
 
-/** Shows the image-use notice in the portal's top banner until acknowledged. */
+/** Shows the image-use notice in the portal's top banner until the user acknowledges it. */
 export default function WsiImageNoticeBanner() {
     const notice = getServerConfig().wsi_image_notice;
     const messages = React.useMemo(() => {

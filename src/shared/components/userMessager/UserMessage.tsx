@@ -19,6 +19,11 @@ export interface IUserMessage {
     id: string;
     showCondition?: (routingStore: ExtendedRouterStore) => void;
     backgroundColor?: string;
+    /**
+     * Leaves out the close button, so the message's own `data-action`
+     * button (e.g. an acknowledgement) is the only way to dismiss it.
+     */
+    hideClose?: boolean;
 }
 
 function makeMessageKey(id: string) {
@@ -199,14 +204,16 @@ export default class UserMessager extends React.Component<
                         onClick={this.handleClick}
                         style={bannerStyle}
                     >
-                        <i
-                            className={classNames(
-                                styles.close,
-                                'fa',
-                                'fa-close'
-                            )}
-                            onClick={this.close}
-                        />
+                        {!this.shownMessage.hideClose && (
+                            <i
+                                className={classNames(
+                                    styles.close,
+                                    'fa',
+                                    'fa-close'
+                                )}
+                                onClick={this.close}
+                            />
+                        )}
                         {typeof this.shownMessage.content === 'string' ? (
                             <div
                                 dangerouslySetInnerHTML={{

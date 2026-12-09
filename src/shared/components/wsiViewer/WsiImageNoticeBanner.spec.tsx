@@ -66,6 +66,13 @@ describe('WsiImageNoticeBanner', () => {
         expect(banner.textContent).toContain('Please engage the Department.');
     });
 
+    it('has no close button: only "I understand" dismisses it', async () => {
+        render(<WsiImageNoticeBanner />);
+        await screen.findByTestId('wsi-image-notice-banner');
+        expect(top.querySelector('.fa-close')).toBeNull();
+        expect(screen.getByText('I understand')).toBeTruthy();
+    });
+
     it('stays acknowledged until the wording changes', async () => {
         const first = render(<WsiImageNoticeBanner />);
         fireEvent.click(await screen.findByText('I understand'));
