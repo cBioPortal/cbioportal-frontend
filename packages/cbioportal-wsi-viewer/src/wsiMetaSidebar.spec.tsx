@@ -355,6 +355,26 @@ describe('splitImageNotice', () => {
         ]);
     });
 
+    it('ends the lead inside closing parentheses and quotes', () => {
+        expect(
+            splitImageNotice('Do not share them (see the policy.) Please ask.')
+        ).toEqual(['Do not share them (see the policy.)', 'Please ask.']);
+        expect(
+            splitImageNotice('Images are \u201cMSK only.\u201d Please ask.')
+        ).toEqual(['Images are \u201cMSK only.\u201d', 'Please ask.']);
+    });
+
+    it('reads a single letter as an initial unless a blank line ends the lead', () => {
+        expect(
+            splitImageNotice('Use is limited to Cohort A. Contact us.')
+        ).toEqual(['Use is limited to Cohort A. Contact us.', '']);
+        expect(
+            splitImageNotice(
+                'Use is limited to Cohort A.\n\nContact us. Thanks.'
+            )
+        ).toEqual(['Use is limited to Cohort A.', 'Contact us. Thanks.']);
+    });
+
     it('splits across a line break', () => {
         expect(splitImageNotice('Line one\ncontinues here.\nSecond.')).toEqual([
             'Line one\ncontinues here.',

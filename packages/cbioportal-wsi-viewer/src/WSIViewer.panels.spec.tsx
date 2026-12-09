@@ -8,6 +8,10 @@ import WSIViewer, {
     WSI_METADATA_COLLAPSED_KEY,
     WSI_NAV_COLLAPSED_KEY,
 } from './WSIViewer';
+import {
+    configureWsiViewerRuntime,
+    resetWsiViewerRuntime,
+} from './wsiViewerConfig';
 
 jest.mock('./wsiOpenSeadragonLoader', () => ({
     loadOpenSeadragon: jest.fn(),
@@ -100,6 +104,20 @@ describe('WSIViewer hideable panels', () => {
         act(() => viewer.showNav());
         expect(byTestId(viewer, 'wsi-nav-rail')).toHaveLength(0);
         expect(window.localStorage.getItem(WSI_NAV_COLLAPSED_KEY)).toBeNull();
+    });
+
+    it("shows the host's image notice in the details sidebar", () => {
+        configureWsiViewerRuntime({
+            buildApiUrl: path => `/${path}`,
+            imageNotice: 'Images are for MSK use only. Please ask first.',
+        });
+        try {
+            const notices = byTestId(makeViewer(), 'wsi-image-notice');
+            expect(notices).toHaveLength(1);
+        } finally {
+            resetWsiViewerRuntime();
+        }
+        expect(byTestId(makeViewer(), 'wsi-image-notice')).toHaveLength(0);
     });
 
     it('hides the details sidebar and its resize handle', () => {

@@ -21,25 +21,33 @@ const NOTICE_ABBREVIATIONS = new Set([
 
 /**
  * The notice with its first sentence in bold: deployments put the restriction
- * first ("... MSK investigators only ...") and the request after it. A
- * sentence ends at `.`, `!` or `?` followed by white space (line breaks too)
- * and a capital letter, digit or opening quote, but not after a common
- * abbreviation ("e.g.", "Dr.", "U.S.") or a single initial ("J.").
+ * first ("... MSK investigators only ...") and the request after it. A blank
+ * line ends the lead explicitly. Otherwise a sentence ends at `.`, `!` or `?`
+ * (and any closing parentheses or quotes) followed by white space (line
+ * breaks too) and a capital letter, digit or opening quote, but not after a
+ * common abbreviation ("e.g.", "Dr.", "U.S.") or a single letter, which reads
+ * as an initial ("J. Doe"); a lead ending in one ("Cohort A.") needs the blank
+ * line.
  */
 export function splitImageNotice(notice: string): [string, string] {
-    const end = /[.!?](?=\s+["'(\[]?[A-Z0-9])/g;
+    const blank = /\n[ \t]*\n/.exec(notice);
+    if (blank) {
+        return [
+            notice.slice(0, blank.index).trim(),
+            notice.slice(blank.index).trim(),
+        ];
+    }
+    const end = /[.!?]["'\u2019\u201d)\]]*(?=\s+["'\u2018\u201c(\[]?[A-Z0-9])/g;
     let match: RegExpExecArray | null;
     while ((match = end.exec(notice))) {
-        if (match[0] === '.') {
+        if (match[0][0] === '.') {
             const word = (/([A-Za-z][A-Za-z.]*)$/.exec(
                 notice.slice(0, match.index)
             ) || [''])[0].toLowerCase();
             if (word.length === 1 || NOTICE_ABBREVIATIONS.has(word)) continue;
         }
-        return [
-            notice.slice(0, match.index + 1),
-            notice.slice(match.index + 1).trim(),
-        ];
+        const leadEnd = match.index + match[0].length;
+        return [notice.slice(0, leadEnd), notice.slice(leadEnd).trim()];
     }
     return [notice, ''];
 }
