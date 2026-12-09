@@ -3,6 +3,7 @@
  */
 import * as React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
+import UserMessager from 'shared/components/userMessager/UserMessage';
 import WsiImageNoticeBanner, {
     wsiImageNoticeMessage,
 } from './WsiImageNoticeBanner';
@@ -77,14 +78,31 @@ describe('WsiImageNoticeBanner', () => {
         const first = render(<WsiImageNoticeBanner />);
         fireEvent.click(await screen.findByText('I understand'));
         expect(screen.queryByTestId('wsi-image-notice-banner')).toBeNull();
+        expect(
+            localStorage.getItem(
+                `portalMessageKey-${wsiImageNoticeMessage(NOTICE)!.id}`
+            )
+        ).toBe('shown');
         first.unmount();
 
-        const again = render(<WsiImageNoticeBanner />);
-        await new Promise(resolve => setTimeout(resolve, 0));
-        expect(screen.queryByTestId('wsi-image-notice-banner')).toBeNull();
+        // A banner for other wording, mounted alongside, shows once the
+        // messages have loaded; the acknowledged one must still be absent.
+        const other = `${NOTICE} Ask first.`;
+        const again = render(
+            <>
+                <WsiImageNoticeBanner />
+                <UserMessager
+                    messages={[wsiImageNoticeMessage(other)!]}
+                    includeStatusMessages={false}
+                />
+            </>
+        );
+        const shown = await screen.findAllByTestId('wsi-image-notice-banner');
+        expect(shown).toHaveLength(1);
+        expect(shown[0].textContent).toContain('Ask first.');
         again.unmount();
 
-        mockServerConfig.wsi_image_notice = `${NOTICE} Ask first.`;
+        mockServerConfig.wsi_image_notice = other;
         render(<WsiImageNoticeBanner />);
         expect(
             await screen.findByTestId('wsi-image-notice-banner')
