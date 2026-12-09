@@ -1,4 +1,5 @@
 import chai, { assert, expect } from 'chai';
+import _ from 'lodash';
 import deepEqualInAnyOrder from 'deep-equal-in-any-order';
 import { PatientIdentifier, SampleIdentifier } from 'cbioportal-ts-api-client';
 import {
@@ -71,10 +72,19 @@ describe('ComparisonGroupManagerUtils', () => {
         it('falls back to fuzzy matching for typos', () => {
             assert.deepEqual(names('brest'), ['breast cancer study']);
             assert.deepEqual(names('colrectal'), ['Colorectal Cancer']);
-            assert.deepEqual(names('grop 1'), ['Group 1', 'Group 10']);
+            assert.deepEqual(names('grop 1'), ['Group 1']);
+            assert.deepEqual(names('grup 10'), ['Group 10']);
         });
-        it('orders fuzzy matches by relevance rather than alphabetically', () => {
-            assert.deepEqual(names('grup 10'), ['Group 10', 'Group 1']);
+        it('does not fuzzy match a group with a different number', () => {
+            assert.deepEqual(names('Group 3'), []);
+            assert.deepEqual(names('TP73'), []);
+        });
+        it('returns nothing for a numbered group that does not exist', () => {
+            const clusters = _.range(20).map(i => ({ name: `Cluster ${i}` }));
+            const clusterNames = (filter: string) =>
+                filterGroupsByName(clusters, filter).map(group => group.name);
+            assert.deepEqual(clusterNames('cluster 21'), []);
+            assert.deepEqual(clusterNames('clustr 1'), ['Cluster 1']);
         });
         it('does not fuzzy match unrelated groups for short filters', () => {
             assert.deepEqual(names('rsa'), []);

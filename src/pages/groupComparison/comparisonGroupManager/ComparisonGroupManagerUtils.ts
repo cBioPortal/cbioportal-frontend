@@ -33,8 +33,16 @@ export function filterGroupsByName<T extends { name: string }>(
     if (substringMatches.length > 0) {
         return substringMatches;
     }
-    // otherwise fall back to fuzzy matching to tolerate typos, best match first
-    const fuse = new Fuse(sortedGroups, {
+    // otherwise fall back to fuzzy matching to tolerate typos, best match first.
+    // Numbers identify groups ("Group 3", "TP53"), so any number in the filter
+    // must match a number in the name exactly rather than fuzzily.
+    const numbers = (s: string): string[] => s.match(/\d+/g) || [];
+    const patternNumbers = numbers(pattern);
+    const candidates = sortedGroups.filter(group => {
+        const nameNumbers = numbers(group.name);
+        return patternNumbers.every(n => nameNumbers.includes(n));
+    });
+    const fuse = new Fuse(candidates, {
         keys: ['name'],
         threshold: 0.3,
         ignoreLocation: true,
