@@ -317,6 +317,32 @@ function geneBackgroundOverlay(symbol: string, curated: any): JSX.Element {
 // positioning props (x/y/text/style); the OncoKB lookup comes in as a prop.
 // Gene tick label style. The font family is set explicitly so the rendered
 // labels match the font the left padding is measured with.
+// One tick of the hand-drawn bottom value axis (VictoryChart allows only one
+// independent VictoryAxis, which is drawn along the top): a tick mark below
+// the axis line and the formatted value under it.
+const BottomValueTick: React.FunctionComponent<any> = ({
+    x,
+    y,
+    datum,
+    ticks,
+}) => (
+    <g>
+        <line x1={x} y1={y} x2={x} y2={y + 4} stroke="black" />
+        <text
+            x={x}
+            y={y + 16}
+            textAnchor="middle"
+            style={{
+                fontFamily: axisTickLabelStyles.fontFamily,
+                fontSize: axisTickLabelStyles.fontSize,
+                fill: axisTickLabelStyles.fill,
+            }}
+        >
+            {formatValueTick(datum.x, undefined, ticks)}
+        </text>
+    </g>
+);
+
 const GENE_LABEL_STYLE = {
     fontFamily: axisTickLabelStyles.fontFamily,
     fontSize: 12,
@@ -1784,6 +1810,30 @@ export default class MrnaTabContent extends React.Component<
     // Value-axis ticks, kept deliberately sparse so the bottom axis labels
     // don't crowd (Victory's auto-ticks, and a naive 1-2-5-per-decade rule,
     // are too dense for this chart's width).
+    // The value axis along the bottom edge of the plot (non-swapped layout),
+    // with the same ticks as the top one. Drawn as chart data because
+    // VictoryChart takes a single independent VictoryAxis. Category 0 is the
+    // plot's bottom edge (the category domain is only padded at the top).
+    @computed get bottomValueAxis(): JSX.Element[] {
+        const [lo, hi] = this.valueDomain;
+        const ticks = this.valueTicks || [];
+        return [
+            <VictoryLine
+                key="bottomValueAxisLine"
+                data={[
+                    { x: lo, y: 0 },
+                    { x: hi, y: 0 },
+                ]}
+                style={{ data: { stroke: 'black', strokeWidth: 1 } }}
+            />,
+            <VictoryScatter
+                key="bottomValueAxisTicks"
+                data={ticks.map(t => ({ x: t, y: 0 }))}
+                dataComponent={<BottomValueTick ticks={ticks} />}
+            />,
+        ];
+    }
+
     @computed get valueTicks(): number[] | undefined {
         const [lo, hi] = this.valueDomain;
         if (this.useLog) {
@@ -2651,6 +2701,10 @@ export default class MrnaTabContent extends React.Component<
         // identical whether the axes are flipped or not. VALUE_AXIS_SIZE fixes
         // the value axis length in the swapped layout.
         const VALUE_AXIS_SIZE = 520;
+        // Non-swapped: the value axis runs along the top, with its tick
+        // labels and title above the plot.
+        const VALUE_AXIS_TOP_PAD = 70;
+        const VALUE_AXIS_BOTTOM_PAD = 40;
         const PER_GENE = 30;
         // The plot's intrinsic drawing width (this drives box-plot scaling).
         const plotWidth = swap ? 170 + extent * PER_GENE : 720;
@@ -2701,8 +2755,8 @@ export default class MrnaTabContent extends React.Component<
                   right: 25 + extraRightPad,
               }
             : {
-                  top: 20,
-                  bottom: 80,
+                  top: VALUE_AXIS_TOP_PAD,
+                  bottom: VALUE_AXIS_BOTTOM_PAD,
                   left: geneAxisPad,
                   right: 25 + extraRightPad,
               };
@@ -2737,13 +2791,29 @@ export default class MrnaTabContent extends React.Component<
         );
         // The value-axis label rotates with the axis. When it's on the left
         // (swapped layout), it needs more outward padding so it sits clear of
-        // the tick numbers.
-        const valueAxisProps = {
-            label: valueLabel,
-            tickValues: this.valueTicks,
-            tickFormat: formatValueTick,
-            style: { axisLabel: { padding: swap ? 55 : 38 } },
-        };
+        // the tick numbers. Non-swapped, the value axis is drawn twice: along
+        // the top (title, tick marks and labels, no axis line) and along the
+        // bottom (axis line, tick marks and labels).
+        const valueAxisProps: any = swap
+            ? {
+                  label: valueLabel,
+                  tickValues: this.valueTicks,
+                  tickFormat: formatValueTick,
+                  style: { axisLabel: { padding: 55 } },
+              }
+            : {
+                  label: valueLabel,
+                  tickValues: this.valueTicks,
+                  tickFormat: formatValueTick,
+                  orientation: 'top',
+                  crossAxis: false,
+                  offsetY: VALUE_AXIS_TOP_PAD,
+                  style: {
+                      axis: { stroke: 'none' },
+                      ticks: { stroke: 'black', size: 4 },
+                      axisLabel: { padding: 30 },
+                  },
+              };
         // When the gene axis is on the bottom (swapped), rotate the gene
         // labels -45° so they don't run into each other across narrow columns.
         // crossAxis={false} + offsetX/offsetY pin the gene-axis line (and its
@@ -2917,12 +2987,14 @@ export default class MrnaTabContent extends React.Component<
                             />
                         }
                     >
-                        {/* independent (bottom) axis */}
+                        {/* independent axis: genes along the bottom when swapped,
+                        otherwise values along the top and bottom */}
                         {swap ? (
                             <VictoryAxis {...categoryAxisProps} />
                         ) : (
                             <VictoryAxis {...valueAxisProps} />
                         )}
+                        {swap ? null : this.bottomValueAxis}
                         {/* dependent (left) axis */}
                         {swap ? (
                             <VictoryAxis dependentAxis {...valueAxisProps} />
