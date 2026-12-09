@@ -34,20 +34,37 @@ export function filterGroupsByName<T extends { name: string }>(
         return substringMatches;
     }
     // otherwise fall back to fuzzy matching to tolerate typos, best match first.
-    // Numbers identify groups ("Group 3", "TP53"), so any number in the filter
-    // must match a number in the name exactly rather than fuzzily.
-    const numbers = (s: string): string[] => s.match(/\d+/g) || [];
-    const patternNumbers = numbers(pattern);
-    const candidates = sortedGroups.filter(group => {
-        const nameNumbers = numbers(group.name);
-        return patternNumbers.every(n => nameNumbers.includes(n));
-    });
-    const fuse = new Fuse(candidates, {
-        keys: ['name'],
-        threshold: 0.3,
-        ignoreLocation: true,
-    });
-    return fuse.search(pattern).map(result => result.item);
+    // Every word of the filter must match a word of the name. Words with digits
+    // ("3", "TP53") or of three letters or fewer must match exactly, since a
+    // one-character change there names a different group.
+    const filterWords = splitIntoWords(pattern);
+    if (filterWords.length === 0) {
+        return [];
+    }
+    const fuse = new Fuse(
+        sortedGroups.map(group => ({
+            group,
+            words: splitIntoWords(group.name.toLowerCase()),
+        })),
+        {
+            keys: ['words'],
+            threshold: 0.3,
+            ignoreLocation: true,
+            useExtendedSearch: true,
+        }
+    );
+    return fuse
+        .search({
+            $and: filterWords.map(word => ({
+                words: /\d/.test(word) || word.length <= 3 ? `=${word}` : word,
+            })),
+        })
+        .map(result => result.item.group);
+}
+
+// splits on whitespace and ASCII punctuation, keeping non-ASCII letters
+function splitIntoWords(text: string): string[] {
+    return text.split(/[\s!-\/:-@\[-`{-~]+/).filter(word => word.length > 0);
 }
 
 export function getStudiesAttr(
