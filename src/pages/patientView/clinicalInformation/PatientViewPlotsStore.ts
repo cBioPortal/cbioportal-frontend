@@ -1,11 +1,4 @@
-import {
-    action,
-    computed,
-    makeObservable,
-    observable,
-    onBecomeObserved,
-    reaction,
-} from 'mobx';
+import { action, computed, makeObservable, observable, reaction } from 'mobx';
 import _ from 'lodash';
 import {
     cancerTypeGeneListsFor,
@@ -14,15 +7,11 @@ import {
 } from 'pages/patientView/mrna/cancerTypeGeneLists';
 import { MobxPromise, remoteData } from 'cbioportal-frontend-commons';
 import {
-    AlterationCountByGene,
-    ClinicalAttribute,
     ClinicalDataFilter,
     CoExpression,
     DataFilterValue,
     DiscreteCopyNumberData,
     Gene,
-    GeneFilter,
-    GeneFilterQuery,
     MolecularDataFilter,
     MolecularProfile,
     MrnaPercentile,
@@ -31,9 +20,7 @@ import {
     Sample,
     SampleList,
     StructuralVariant,
-    StructuralVariantFilterQuery,
     StudyViewFilter,
-    StudyViewStructuralVariantFilter,
 } from 'cbioportal-ts-api-client';
 import { CuratedGene } from 'oncokb-ts-api-client';
 import { getClient } from '../../../shared/api/cbioportalClientInstance';
@@ -42,10 +29,6 @@ import internalClient, {
 } from '../../../shared/api/cbioportalInternalClientInstance';
 import oncokbClient from 'shared/api/oncokbClientInstance';
 import { AlterationTypeConstants } from 'shared/constants';
-import {
-    GENE_FILTER_QUERY_DEFAULTS,
-    STRUCTURAL_VARIANT_FILTER_QUERY_DEFAULTS,
-} from 'pages/studyView/StudyViewUtils';
 import {
     PATIENT_MUTATIONS_GROUP_ID,
     PATIENT_SV_GROUP_ID,
@@ -94,16 +77,6 @@ export interface ReferenceCohort {
     sampleIds: Set<string>;
 }
 
-function togglePick(
-    current: MutatedGenePick[],
-    gene: MutatedGenePick
-): MutatedGenePick[] {
-    const exists = current.some(g => g.entrezGeneId === gene.entrezGeneId);
-    return exists
-        ? current.filter(g => g.entrezGeneId !== gene.entrezGeneId)
-        : [...current, gene];
-}
-
 // Z-score profiles (e.g. *_Zscores) carry relative values, not the raw/
 // continuous ones the mRNA tab's chart assumes (log-scale, TPM-like).
 function isZscoreMolecularProfile(p: MolecularProfile): boolean {
@@ -113,18 +86,11 @@ function isZscoreMolecularProfile(p: MolecularProfile): boolean {
         .includes('ZSCORE');
 }
 
-// Translate the patient-view filter selections into a StudyViewFilter the
-// internal /filtered-samples and /<x>-genes endpoints understand. Exported so
-// the modal's draft state can produce the same shape.
-export function buildStudyViewFilter(
+// A StudyViewFilter selecting the study's samples that match the given
+// clinical values (used to resolve the cancer-type reference cohorts).
+export function buildClinicalStudyViewFilter(
     studyId: string,
-    clinicalFilters: { [attrId: string]: DataFilterValue[] },
-    mutatedGenes: MutatedGenePick[],
-    cnaGenes: MutatedGenePick[],
-    svGenes: MutatedGenePick[],
-    mutationProfile: MolecularProfile | undefined,
-    cnaProfile: MolecularProfile | undefined,
-    svProfile: MolecularProfile | undefined
+    clinicalFilters: { [attrId: string]: DataFilterValue[] }
 ): StudyViewFilter {
     const clinicalDataFilters: ClinicalDataFilter[] = Object.keys(
         clinicalFilters
@@ -134,73 +100,11 @@ export function buildStudyViewFilter(
             attributeId,
             values: clinicalFilters[attributeId],
         }));
-    const geneFilters: GeneFilter[] = [];
-    if (mutatedGenes.length > 0 && mutationProfile) {
-        // Each selected gene is its own OR row; samples mutated in ANY of the
-        // selected genes match.
-        geneFilters.push({
-            molecularProfileIds: [mutationProfile.molecularProfileId],
-            geneQueries: mutatedGenes.map(g => [
-                {
-                    ...GENE_FILTER_QUERY_DEFAULTS,
-                    hugoGeneSymbol: g.hugoGeneSymbol,
-                    entrezGeneId: g.entrezGeneId,
-                } as GeneFilterQuery,
-            ]),
-        });
-    }
-    if (cnaGenes.length > 0 && cnaProfile) {
-        // Match deep CNAs (AMP / HOMDEL) — the standard "altered" CNA criterion.
-        geneFilters.push({
-            molecularProfileIds: [cnaProfile.molecularProfileId],
-            geneQueries: cnaGenes.map(g => [
-                {
-                    ...GENE_FILTER_QUERY_DEFAULTS,
-                    alterations: ['AMP', 'HOMDEL'],
-                    hugoGeneSymbol: g.hugoGeneSymbol,
-                    entrezGeneId: g.entrezGeneId,
-                } as GeneFilterQuery,
-            ]),
-        });
-    }
-    const structuralVariantFilters: StudyViewStructuralVariantFilter[] = [];
-    if (svGenes.length > 0 && svProfile) {
-        structuralVariantFilters.push({
-            molecularProfileIds: [svProfile.molecularProfileId],
-            structVarQueries: svGenes.map(g => [
-                {
-                    ...STRUCTURAL_VARIANT_FILTER_QUERY_DEFAULTS,
-                    gene1Query: {
-                        hugoSymbol: g.hugoGeneSymbol,
-                        entrezId: g.entrezGeneId,
-                        specialValue: 'NO_GENE',
-                    },
-                    gene2Query: {
-                        ...STRUCTURAL_VARIANT_FILTER_QUERY_DEFAULTS.gene2Query,
-                        specialValue: 'ANY_GENE',
-                    },
-                } as StructuralVariantFilterQuery,
-            ]),
-        });
-    }
     return {
         studyIds: [studyId],
         clinicalDataFilters,
-        geneFilters,
-        structuralVariantFilters,
     } as StudyViewFilter;
 }
-
-// Clinical attribute IDs we never want to expose as cohort filters — IDs and
-// other identifier-shaped fields that don't make sense to filter on.
-const FILTER_DENY_LIST = new Set([
-    'SAMPLE_ID',
-    'PATIENT_ID',
-    'UNIQUE_SAMPLE_KEY',
-    'UNIQUE_PATIENT_KEY',
-    'OTHER_SAMPLE_ID',
-    'OTHER_PATIENT_ID',
-]);
 
 // The mRNA tab's view settings, serialized to localStorage as one blob so the
 // user's chart preferences, reference-cohort choice, and gene selection
@@ -326,35 +230,12 @@ export class PatientViewPlotsStore {
             (stored.referenceCohortMode
                 ? [stored.referenceCohortMode]
                 : undefined);
-        this._pendingCohortModes =
+        this.selectedReferenceCohortModes =
             storedModes && storedModes.length > 0
-                ? storedModes
+                ? REFERENCE_COHORT_MODE_ORDER.filter(m =>
+                      storedModes.includes(m)
+                  )
                 : DEFAULT_REFERENCE_COHORT_MODES;
-        this.selectedReferenceCohortModes = this._pendingCohortModes;
-
-        // Wait until the reference cohorts are on screen, so that merely
-        // constructing this store doesn't start the clinical-data fetch.
-        const stopWaitingForObserver = onBecomeObserved(
-            this,
-            'activeReferenceCohortModes',
-            action(() => {
-                this.referenceCohortsObserved = true;
-                stopWaitingForObserver();
-            })
-        );
-        reaction(
-            () =>
-                this._pendingCohortModes && this.referenceCohortsObserved
-                    ? this.parentStore.clinicalDataForSamples.isComplete
-                    : false,
-            isComplete => {
-                if (isComplete && this._pendingCohortModes) {
-                    this.setReferenceCohortModes(this._pendingCohortModes);
-                    this._pendingCohortModes = undefined;
-                }
-            },
-            { fireImmediately: true }
-        );
 
         // Persist all settings whenever any of them change.
         reaction(
@@ -368,10 +249,6 @@ export class PatientViewPlotsStore {
             sets => writeStoredCustomGeneSets(sets)
         );
     }
-
-    // The persisted reference-cohort modes awaiting application (see ctor).
-    private _pendingCohortModes?: ReferenceCohortMode[];
-    @observable private referenceCohortsObserved = false;
 
     // Chart view toggles (persisted via viewSettings).
     @observable logScale: boolean = true;
@@ -686,61 +563,6 @@ export class PatientViewPlotsStore {
         return out;
     }
 
-    // User's reference-cohort filter: per clinical-attribute id, the set of
-    // selected DataFilterValues. Each entry is either a categorical value
-    // ({ value: 'X' }) or a numeric range ({ start: N, end: M }). Within an
-    // attribute the values OR together; across attributes they AND together
-    // (standard study-view semantics).
-    @observable.ref selectedClinicalFilters: {
-        [attributeId: string]: DataFilterValue[];
-    } = {};
-
-    @computed get hasClinicalFilters(): boolean {
-        return Object.values(this.selectedClinicalFilters).some(
-            v => v.length > 0
-        );
-    }
-
-    // Atomic replace — used by the modal chooser to commit a draft of edits
-    // in one shot (no intermediate refetches while the user is picking).
-    @action.bound
-    setClinicalFilters(filters: { [attributeId: string]: DataFilterValue[] }) {
-        const next: { [attributeId: string]: DataFilterValue[] } = {};
-        for (const k of Object.keys(filters)) {
-            if (filters[k].length > 0) {
-                next[k] = filters[k].slice();
-            }
-        }
-        this.selectedClinicalFilters = next;
-    }
-
-    // Remove a single value (categorical) or single range (numeric) from a
-    // single attribute. Used by the summary-bar chip's × button.
-    @action.bound
-    removeClinicalFilterValue(attributeId: string, dfv: DataFilterValue) {
-        const current = this.selectedClinicalFilters[attributeId] || [];
-        const next = current.filter(
-            v =>
-                !(
-                    v.value === dfv.value &&
-                    v.start === dfv.start &&
-                    v.end === dfv.end
-                )
-        );
-        const updated = { ...this.selectedClinicalFilters };
-        if (next.length === 0) {
-            delete updated[attributeId];
-        } else {
-            updated[attributeId] = next;
-        }
-        this.selectedClinicalFilters = updated;
-    }
-
-    @action.bound
-    clearClinicalFilters() {
-        this.selectedClinicalFilters = {};
-    }
-
     // Distinct CANCER_TYPE / CANCER_TYPE_DETAILED values of the current
     // patient's (or sample's) samples, used by the simplified
     // three-radio reference-cohort selector.
@@ -830,10 +652,8 @@ export class PatientViewPlotsStore {
             : this.cohortModeClinicalValues(mode).join(' or ');
     }
 
-    // Replaces the reference-cohort selection. The clinical filters (which
-    // also scope the cohort mutation frequencies in the gene picker) follow
-    // the most specific active cohort, and any gene-based filters are
-    // cleared.
+    // Replaces the reference-cohort selection, kept in display order; an
+    // empty selection means "all".
     @action.bound
     setReferenceCohortModes(modes: ReferenceCohortMode[]) {
         const ordered =
@@ -843,82 +663,6 @@ export class PatientViewPlotsStore {
         if (!_.isEqual(ordered, this.selectedReferenceCohortModes)) {
             this.selectedReferenceCohortModes = ordered;
         }
-        this.selectedMutatedGenes = [];
-        this.selectedCNAGenes = [];
-        this.selectedSVGenes = [];
-        this.selectedClinicalFilters = this.cohortModeClinicalFilters(
-            this.activeReferenceCohortModes[0]
-        );
-    }
-
-    // Selected mutated / CNA / SV genes. Each list = samples with ≥1 alteration
-    // of that kind in ANY of the selected genes (OR within the list).
-    @observable.ref selectedMutatedGenes: MutatedGenePick[] = [];
-    @observable.ref selectedCNAGenes: MutatedGenePick[] = [];
-    @observable.ref selectedSVGenes: MutatedGenePick[] = [];
-
-    @computed get hasMutatedGenes(): boolean {
-        return this.selectedMutatedGenes.length > 0;
-    }
-
-    @computed get hasCNAGenes(): boolean {
-        return this.selectedCNAGenes.length > 0;
-    }
-
-    @computed get hasSVGenes(): boolean {
-        return this.selectedSVGenes.length > 0;
-    }
-
-    @computed get hasAnyFilter(): boolean {
-        return (
-            this.hasClinicalFilters ||
-            this.hasMutatedGenes ||
-            this.hasCNAGenes ||
-            this.hasSVGenes
-        );
-    }
-
-    @action.bound
-    toggleMutatedGene(gene: MutatedGenePick) {
-        this.selectedMutatedGenes = togglePick(this.selectedMutatedGenes, gene);
-    }
-
-    @action.bound
-    toggleCNAGene(gene: MutatedGenePick) {
-        this.selectedCNAGenes = togglePick(this.selectedCNAGenes, gene);
-    }
-
-    @action.bound
-    toggleSVGene(gene: MutatedGenePick) {
-        this.selectedSVGenes = togglePick(this.selectedSVGenes, gene);
-    }
-
-    @action.bound
-    setMutatedGenes(genes: MutatedGenePick[]) {
-        this.selectedMutatedGenes = genes.slice();
-    }
-
-    @action.bound
-    setCNAGenes(genes: MutatedGenePick[]) {
-        this.selectedCNAGenes = genes.slice();
-    }
-
-    @action.bound
-    setSVGenes(genes: MutatedGenePick[]) {
-        this.selectedSVGenes = genes.slice();
-    }
-
-    @action.bound
-    clearMutatedGenes() {
-        this.selectedMutatedGenes = [];
-    }
-
-    @action.bound
-    clearAllFilters() {
-        this.selectedClinicalFilters = {};
-        this.selectedMutatedGenes = [];
-        this.selectedCNAGenes = [];
-        this.selectedSVGenes = [];
     }
 
     // All samples in the study the current patient belongs to.
@@ -931,124 +675,6 @@ export class PatientViewPlotsStore {
         },
         []
     );
-
-    // All clinical attributes defined for the current study.
-    readonly studyClinicalAttributes = remoteData<ClinicalAttribute[]>(
-        {
-            invoke: () =>
-                getClient().fetchClinicalAttributesUsingPOST({
-                    studyIds: [this.parentStore.studyId],
-                }),
-        },
-        []
-    );
-
-    // The clinical attributes we expose in the reference-cohort chooser:
-    // STRING or NUMBER datatype, excluding identifier-shaped fields. Sorted
-    // by displayName for stable left-pane order.
-    readonly filterableClinicalAttributes = remoteData<ClinicalAttribute[]>(
-        {
-            await: () => [this.studyClinicalAttributes],
-            invoke: () =>
-                Promise.resolve(
-                    _.sortBy(
-                        this.studyClinicalAttributes.result!.filter(
-                            a =>
-                                (a.datatype === 'STRING' ||
-                                    a.datatype === 'NUMBER') &&
-                                !FILTER_DENY_LIST.has(a.clinicalAttributeId)
-                        ),
-                        a => a.displayName.toLowerCase()
-                    )
-                ),
-        },
-        []
-    );
-
-    // Full list of cohort-mutated genes in the currently effective reference
-    // cohort, sorted by altered-case count desc. Re-runs when the cohort
-    // narrows. Used to look up per-gene cohort mutation frequency in the
-    // Genes picker.
-    readonly cohortMutatedGenes = remoteData<AlterationCountByGene[]>(
-        {
-            await: () => [this.mutationMolecularProfile],
-            invoke: async () => {
-                if (!this.mutationMolecularProfile.result) {
-                    return [];
-                }
-                const result = await internalClient.fetchMutatedGenesUsingPOST({
-                    studyViewFilter: this.committedStudyViewFilter,
-                });
-                return _.orderBy(
-                    result,
-                    ['numberOfAlteredCases', 'hugoGeneSymbol'],
-                    ['desc', 'asc']
-                );
-            },
-        },
-        []
-    );
-
-    // entrezGeneId -> cohort altered-case entry, for O(1) lookups when
-    // annotating patient-mutated genes with their cohort frequency.
-    @computed get cohortMutatedGenesByEntrez(): {
-        [entrezId: number]: AlterationCountByGene;
-    } {
-        return _.keyBy(
-            this.cohortMutatedGenes.result || [],
-            g => g.entrezGeneId
-        );
-    }
-
-    // Study's primary mutation / CNA / SV profiles, used when constructing
-    // gene-based study-view filters.
-    readonly mutationMolecularProfile = remoteData<
-        MolecularProfile | undefined
-    >({
-        await: () => [this.parentStore.molecularProfilesInStudy],
-        invoke: async () =>
-            this.parentStore.molecularProfilesInStudy.result!.find(
-                p =>
-                    p.molecularAlterationType ===
-                    AlterationTypeConstants.MUTATION_EXTENDED
-            ),
-    });
-
-    readonly cnaMolecularProfile = remoteData<MolecularProfile | undefined>({
-        await: () => [this.parentStore.molecularProfilesInStudy],
-        invoke: async () =>
-            this.parentStore.molecularProfilesInStudy.result!.find(
-                p =>
-                    p.molecularAlterationType ===
-                        AlterationTypeConstants.COPY_NUMBER_ALTERATION &&
-                    p.datatype === 'DISCRETE'
-            ),
-    });
-
-    readonly svMolecularProfile = remoteData<MolecularProfile | undefined>({
-        await: () => [this.parentStore.molecularProfilesInStudy],
-        invoke: async () =>
-            this.parentStore.molecularProfilesInStudy.result!.find(
-                p =>
-                    p.molecularAlterationType ===
-                    AlterationTypeConstants.STRUCTURAL_VARIANT
-            ),
-    });
-
-    // Build the study-view filter representing the currently committed cohort
-    // (clinical filters + mutated/CNA/SV gene filters).
-    @computed get committedStudyViewFilter(): StudyViewFilter {
-        return buildStudyViewFilter(
-            this.parentStore.studyId,
-            this.selectedClinicalFilters,
-            this.selectedMutatedGenes,
-            this.selectedCNAGenes,
-            this.selectedSVGenes,
-            this.mutationMolecularProfile.result,
-            this.cnaMolecularProfile.result,
-            this.svMolecularProfile.result
-        );
-    }
 
     // Samples of each active reference cohort, in display order: the whole
     // study for "all", otherwise the study's samples sharing the patient's
@@ -1070,17 +696,11 @@ export class PatientViewPlotsStore {
                                 ? this.allSamplesInStudy.result!
                                 : await internalClient.fetchFilteredSamplesUsingPOST(
                                       {
-                                          studyViewFilter: buildStudyViewFilter(
+                                          studyViewFilter: buildClinicalStudyViewFilter(
                                               this.parentStore.studyId,
                                               this.cohortModeClinicalFilters(
                                                   mode
-                                              ),
-                                              [],
-                                              [],
-                                              [],
-                                              undefined,
-                                              undefined,
-                                              undefined
+                                              )
                                           ),
                                       }
                                   ),

@@ -44,7 +44,6 @@ import {
     ReferenceCohort,
     ReferenceCohortMode,
 } from 'pages/patientView/clinicalInformation/PatientViewPlotsStore';
-import ReferenceCohortModal from 'pages/patientView/mrna/ReferenceCohortModal';
 import MolecularProfileSelector from 'shared/components/MolecularProfileSelector';
 import InfoIcon from 'shared/components/InfoIcon';
 import MrnaGeneListSelect, {
@@ -439,14 +438,6 @@ function formatExpressionValue(v: number): string {
     if (abs >= 10) return v.toFixed(1);
     if (abs > 0 && abs < 0.005) return v.toExponential(2);
     return v.toFixed(2);
-}
-
-// Compact text for a numeric range from a DataFilterValue ({start,end}).
-function formatRange(start?: number, end?: number): string {
-    const lo =
-        start !== undefined && !isNaN(start as number) ? String(start) : '−∞';
-    const hi = end !== undefined && !isNaN(end as number) ? String(end) : '+∞';
-    return `${lo}–${hi}`;
 }
 
 // Deterministic [0,1) hash so jitter is stable across renders.
@@ -1132,18 +1123,6 @@ export default class MrnaTabContent extends React.Component<
     // True when more genes are selected than the chart can draw.
     @computed get exceedsPlotGeneCap(): boolean {
         return this.selectedChartGenes.length > MAX_PLOT_GENES;
-    }
-
-    @observable isCohortModalOpen: boolean = false;
-
-    @action.bound
-    openCohortModal() {
-        this.isCohortModalOpen = true;
-    }
-
-    @action.bound
-    closeCohortModal() {
-        this.isCohortModalOpen = false;
     }
 
     // Samples to highlight: in patient mode, all of the patient's samples;
@@ -1867,37 +1846,18 @@ export default class MrnaTabContent extends React.Component<
         return study ? study.name : store.studyId;
     }
 
-    // Human-readable name of the active reference cohort, used in the title
-    // and export filename. When the user has filters selected, we list the
-    // chosen values/ranges/genes; otherwise we show the study name.
+    // Human-readable name of the reference cohorts, used in the export
+    // filename: the study name for "All samples" alone, otherwise the cohort
+    // labels (e.g. "Breast Cancer, All samples").
     @computed get cohortName(): string {
-        if (this.referenceCohorts.length > 1) {
-            return this.referenceCohorts.map(c => c.label).join(', ');
-        }
-        const filters = this.plotsStore.selectedClinicalFilters;
-        const labels: string[] = [];
-        Object.keys(filters).forEach(k => {
-            filters[k].forEach(v => {
-                if (v.value !== undefined && v.value !== '') {
-                    labels.push(v.value);
-                } else {
-                    labels.push(`${formatRange(v.start, v.end)}`);
-                }
-            });
-        });
-        this.plotsStore.selectedMutatedGenes.forEach(g =>
-            labels.push(`mutated ${g.hugoGeneSymbol}`)
-        );
-        this.plotsStore.selectedCNAGenes.forEach(g =>
-            labels.push(`CNA ${g.hugoGeneSymbol}`)
-        );
-        this.plotsStore.selectedSVGenes.forEach(g =>
-            labels.push(`SV ${g.hugoGeneSymbol}`)
-        );
-        if (labels.length === 0) {
+        const cohorts = this.referenceCohorts;
+        if (
+            cohorts.length === 0 ||
+            (cohorts.length === 1 && cohorts[0].mode === 'all')
+        ) {
             return this.studyName;
         }
-        return _.uniq(labels).join(' or ');
+        return cohorts.map(c => c.label).join(', ');
     }
 
     // SVG/PDF download filename. The cohort name is a display string (study
@@ -1912,7 +1872,6 @@ export default class MrnaTabContent extends React.Component<
     }
 
     render() {
-        const { store } = this.props;
         return (
             <div
                 className="mrnaTabContent"
@@ -1998,12 +1957,6 @@ export default class MrnaTabContent extends React.Component<
                     sampleManager={this.props.sampleManager}
                     multipleSamples={this.highlightedSampleIds.size > 1}
                     onAddGenes={this.addGeneSymbolsToChart}
-                />
-                <ReferenceCohortModal
-                    plotsStore={this.plotsStore}
-                    studyId={store.studyId}
-                    isOpen={this.isCohortModalOpen}
-                    onClose={this.closeCohortModal}
                 />
                 {this.renderSaveGeneSetModal()}
             </div>
