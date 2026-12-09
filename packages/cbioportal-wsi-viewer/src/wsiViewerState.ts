@@ -25,6 +25,9 @@ export class WsiViewerState {
      *  set false once the viewer opens AND at least MIN_SPINNER_MS have elapsed,
      *  so viewport setup isn't delayed by the spinner. */
     @observable spinnerVisible = false;
+    /** The first slide is chosen and mounts on the next frame; the pane
+     *  shows its spinner until then. */
+    @observable initialSlidePending = false;
     @observable thumbnailPreviewUrl: string | null = null;
     /** Coordinate bar — input field values */
     @observable coordInputX = '';
@@ -65,6 +68,7 @@ export class WsiViewerState {
         this.selectedMeta = null;
         this.tilesReady = false;
         this.spinnerVisible = false;
+        this.initialSlidePending = false;
         this.thumbnailPreviewUrl = null;
         this.cursorPos = null;
         this.viewScale = null;
