@@ -77,6 +77,8 @@ const EXPR_LABELS_COL_W = 150;
 const EXPR_ADD_COL_W = 30;
 const ADD_ICON_FONT_SIZE = 10;
 const EXPR_SAMPLE_COL_W = 80;
+// Narrowest the left column (controls and expression table) gets.
+const CONTROLS_COLUMN_MIN_W = 420;
 // Expression table page size — pagination/"Show more" only appear once
 // there are more genes than this.
 const EXPR_TABLE_PAGE_SIZE = 50;
@@ -99,7 +101,7 @@ const EXPR_TABLE_PAGE_SIZE = 50;
 // sample-label tooltip included) instead of the other way around. 20 is
 // comfortably inside that (10, 1070) window.
 const DROPDOWN_WRAPPER_STYLE: React.CSSProperties = {
-    width: 400,
+    width: '100%',
     position: 'relative',
     zIndex: 20,
 };
@@ -121,6 +123,22 @@ const MRNA_PROFILE_DROPDOWN_WRAPPER_STYLE: React.CSSProperties = {
 const GENE_LIST_DROPDOWN_WRAPPER_STYLE: React.CSSProperties = {
     ...DROPDOWN_WRAPPER_STYLE,
     zIndex: (DROPDOWN_WRAPPER_STYLE.zIndex as number) - 1,
+};
+
+// A control in the left column: its label, info icon and any status on one
+// line, with the dropdown on the line below.
+const CONTROL_ROW_STYLE: React.CSSProperties = {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 8,
+    rowGap: 4,
+    marginBottom: 16,
+};
+
+const CONTROL_LINE_BREAK_STYLE: React.CSSProperties = {
+    flexBasis: '100%',
+    height: 0,
 };
 
 // Largest custom gene list the picker will plot. The largest predefined list
@@ -2157,6 +2175,17 @@ export default class MrnaTabContent extends React.Component<
         return `mrna_expression_${slug || this.props.store.studyId}`;
     }
 
+    // Width of the left column: room for the dropdowns, or for the expression
+    // table's fixed-width columns when the patient has several samples.
+    @computed get controlsColumnWidth(): number {
+        const tableWidth =
+            EXPR_ADD_COL_W +
+            EXPR_GENE_COL_W +
+            EXPR_LABELS_COL_W +
+            this.expressionTableSampleIds.length * EXPR_SAMPLE_COL_W;
+        return Math.max(CONTROLS_COLUMN_MIN_W, tableWidth);
+    }
+
     render() {
         return (
             <div
@@ -2169,31 +2198,45 @@ export default class MrnaTabContent extends React.Component<
                     // swapped mode as well).
                 }}
             >
-                {this.renderChartHeader()}
-                {this.isTableDataPending ? (
-                    <div style={{ marginTop: 16 }}>
-                        <LoadingIndicator isLoading={true} size="big" center />
+                <div
+                    style={{
+                        display: 'flex',
+                        gap: 24,
+                        alignItems: 'flex-start',
+                        // Don't set overflowX here: per CSS, a non-visible
+                        // overflow on one axis forces the other to compute to
+                        // 'auto', which would turn this row into a vertical
+                        // clipping box and cut off the chart's bottom axis.
+                        // The chart (ChartContainer) and the table each scroll
+                        // horizontally on their own.
+                    }}
+                >
+                    <div
+                        data-test="mrna-controls-column"
+                        style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            flexShrink: 0,
+                            width: this.controlsColumnWidth,
+                        }}
+                    >
+                        {this.renderChartHeader()}
+                        {this.isTableDataPending ? (
+                            <LoadingIndicator
+                                isLoading={true}
+                                size="big"
+                                center
+                            />
+                        ) : (
+                            <>
+                                {this.renderCohortSummaryBar()}
+                                <Observer>{this.renderGeneListRow}</Observer>
+                                {this.renderExpressionTable()}
+                            </>
+                        )}
                     </div>
-                ) : (
-                    <>
-                        {this.renderCohortSummaryBar()}
-                        <Observer>{this.renderGeneListRow}</Observer>
-                        <div
-                            style={{
-                                display: 'flex',
-                                gap: 24,
-                                alignItems: 'flex-start',
-                                marginTop: 16,
-                                // Don't set overflowX here: per CSS, a
-                                // non-visible overflow on one axis forces the
-                                // other to compute to 'auto', which would turn
-                                // this row into a vertical clipping box and cut
-                                // off the chart's bottom axis. The chart
-                                // (ChartContainer) and the table each scroll
-                                // horizontally on their own.
-                            }}
-                        >
-                            {this.renderExpressionTable()}
+                    {!this.isTableDataPending &&
+                        this.plotsStore.effectiveGeneSymbols.length > 0 && (
                             <div
                                 style={{
                                     display: 'flex',
@@ -2201,17 +2244,11 @@ export default class MrnaTabContent extends React.Component<
                                     alignItems: 'flex-start',
                                 }}
                             >
-                                {this.plotsStore.effectiveGeneSymbols.length >
-                                    0 && (
-                                    <>
-                                        {this.renderPlotGeneCapMessage()}
-                                        {this.renderChart()}
-                                    </>
-                                )}
+                                {this.renderPlotGeneCapMessage()}
+                                {this.renderChart()}
                             </div>
-                        </div>
-                    </>
-                )}
+                        )}
+                </div>
                 <CoExpressionDialog
                     isOpen={this.coExpressionDialogOpen}
                     onClose={this.closeCoExpressionDialog}
@@ -2333,15 +2370,7 @@ export default class MrnaTabContent extends React.Component<
             !!defaultProfile &&
             current.molecularProfileId !== defaultProfile.molecularProfileId;
         return (
-            <div
-                style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    marginBottom: 16,
-                    flexWrap: 'nowrap',
-                }}
-            >
+            <div style={CONTROL_ROW_STYLE}>
                 {!profilePromise.isComplete ? (
                     // Avoid flashing the "no profile" fallback title only to
                     // immediately swap it for the picker once the profile
@@ -2353,18 +2382,6 @@ export default class MrnaTabContent extends React.Component<
                         <strong style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
                             mRNA profile:
                         </strong>
-                        <div style={MRNA_PROFILE_DROPDOWN_WRAPPER_STYLE}>
-                            <MolecularProfileSelector
-                                value={current.molecularProfileId}
-                                molecularProfiles={options}
-                                onChange={(option: { value: string }) =>
-                                    this.plotsStore.setSelectedMrnaExpressionProfileId(
-                                        option.value
-                                    )
-                                }
-                                optionRenderer={this.renderProfileOption}
-                            />
-                        </div>
                         <InfoIcon
                             tooltip={
                                 <span>
@@ -2421,6 +2438,19 @@ export default class MrnaTabContent extends React.Component<
                                 </button>
                             </DefaultTooltip>
                         )}
+                        <div style={CONTROL_LINE_BREAK_STYLE} />
+                        <div style={MRNA_PROFILE_DROPDOWN_WRAPPER_STYLE}>
+                            <MolecularProfileSelector
+                                value={current.molecularProfileId}
+                                molecularProfiles={options}
+                                onChange={(option: { value: string }) =>
+                                    this.plotsStore.setSelectedMrnaExpressionProfileId(
+                                        option.value
+                                    )
+                                }
+                                optionRenderer={this.renderProfileOption}
+                            />
+                        </div>
                     </>
                 ) : (
                     <>
@@ -2475,18 +2505,34 @@ export default class MrnaTabContent extends React.Component<
             .map(m => plotsStore.cohortModeLabel(m))
             .join(' + ');
         return (
-            <div
-                style={{
-                    display: 'flex',
-                    flexWrap: 'nowrap',
-                    alignItems: 'center',
-                    gap: 8,
-                    marginBottom: 16,
-                }}
-            >
+            <div style={CONTROL_ROW_STYLE}>
                 <strong style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
                     Reference cohort:
                 </strong>
+                <InfoIcon
+                    tooltip={
+                        <span>
+                            Sets of samples plotted alongside the current
+                            patient's own sample(s) for context. Select more
+                            than one to compare the patient against each, side
+                            by side.
+                        </span>
+                    }
+                    tooltipPlacement="right"
+                />
+                <span
+                    style={{
+                        fontSize: 13,
+                        color: '#666',
+                        whiteSpace: 'nowrap',
+                    }}
+                >
+                    &bull; {sampleCountText} sample
+                    {sampleCounts.length === 1 && sampleCounts[0] === 1
+                        ? ''
+                        : 's'}
+                </span>
+                <div style={CONTROL_LINE_BREAK_STYLE} />
                 <div
                     style={DROPDOWN_WRAPPER_STYLE}
                     data-test="mrna-reference-cohort"
@@ -2517,29 +2563,6 @@ export default class MrnaTabContent extends React.Component<
                         showControls={false}
                     />
                 </div>
-                <InfoIcon
-                    tooltip={
-                        <span>
-                            Sets of samples plotted alongside the current
-                            patient's own sample(s) for context. Select more
-                            than one to compare the patient against each, side
-                            by side.
-                        </span>
-                    }
-                    tooltipPlacement="right"
-                />
-                <span
-                    style={{
-                        fontSize: 13,
-                        color: '#666',
-                        whiteSpace: 'nowrap',
-                    }}
-                >
-                    &bull; {sampleCountText} sample
-                    {sampleCounts.length === 1 && sampleCounts[0] === 1
-                        ? ''
-                        : 's'}
-                </span>
             </div>
         );
     }
@@ -2850,18 +2873,11 @@ export default class MrnaTabContent extends React.Component<
         }
         return (
             <>
-                <div
-                    style={{
-                        display: 'flex',
-                        flexWrap: 'nowrap',
-                        alignItems: 'center',
-                        gap: 8,
-                        marginBottom: 16,
-                    }}
-                >
+                <div style={CONTROL_ROW_STYLE}>
                     <strong style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
                         Genes:
                     </strong>
+                    <div style={CONTROL_LINE_BREAK_STYLE} />
                     <div
                         style={GENE_LIST_DROPDOWN_WRAPPER_STYLE}
                         data-test="mrna-gene-list-select"
