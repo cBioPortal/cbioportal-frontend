@@ -6,13 +6,18 @@ import { StudyViewPageStore } from 'pages/studyView/StudyViewPageStore';
 import { getClient } from 'shared/api/cbioportalClientInstance';
 import LoadingIndicator from 'shared/components/loadingIndicator/LoadingIndicator';
 import _ from 'lodash';
-import { Gene, MolecularProfile } from 'cbioportal-ts-api-client';
+import {
+    Gene,
+    MolecularProfile,
+    NumericGeneMolecularData,
+} from 'cbioportal-ts-api-client';
 import { DataTypeConstants } from 'shared/constants';
 import {
     MRNA_TAB_GENE_GROUPS,
     STUDY_VIEW_DEFAULT_GENE_SPECIFIC_VIOLIN_GROUP_ID,
 } from 'pages/patientView/mrna/mrnaTabGeneGroups';
 import { getSuffixOfMolecularProfile } from 'shared/lib/molecularProfileUtils';
+import { fetchAlreadyLogScaled } from 'shared/lib/LogScaleUtils';
 
 const DEFAULT_GENE_GROUP =
     MRNA_TAB_GENE_GROUPS.find(
@@ -243,6 +248,8 @@ export default class MrnaViolinPlotChart extends React.Component<
         genes: Array<{ hugoSymbol: string; entrezGeneId: number }>;
         /** Raw API values (no transform), keyed by entrezGeneId. */
         byGene: { [entrezGeneId: number]: number[] };
+        /** Whether the values are already log-transformed. */
+        alreadyLogScaled: boolean;
     }>({
         await: () => [
             this.props.store.molecularProfiles,
@@ -270,6 +277,7 @@ export default class MrnaViolinPlotChart extends React.Component<
                     sampleCount: 0,
                     genes: [],
                     byGene: {},
+                    alreadyLogScaled: false,
                 };
             }
 
@@ -314,6 +322,7 @@ export default class MrnaViolinPlotChart extends React.Component<
             ): Promise<{
                 byGene: { [entrezGeneId: number]: number[] };
                 count: number;
+                data: NumericGeneMolecularData[];
             }> => {
                 const ids = cohort.slice(0, MAX_SAMPLES).flatMap(sample => {
                     const profile = chosenProfileByStudy[sample.studyId];
@@ -326,7 +335,7 @@ export default class MrnaViolinPlotChart extends React.Component<
                     ];
                 });
                 if (ids.length === 0 || entrezGeneIds.length === 0) {
-                    return { byGene: {}, count: 0 };
+                    return { byGene: {}, count: 0, data: [] };
                 }
                 const data = await getClient().fetchMolecularDataInMultipleMolecularProfilesUsingPOST(
                     {
@@ -341,7 +350,7 @@ export default class MrnaViolinPlotChart extends React.Component<
                     if (!byGene[d.entrezGeneId]) byGene[d.entrezGeneId] = [];
                     byGene[d.entrezGeneId].push(d.value);
                 }
-                return { byGene, count: ids.length };
+                return { byGene, count: ids.length, data };
             };
 
             // Non-anchor genes follow every filter (including the anchor's
@@ -352,6 +361,11 @@ export default class MrnaViolinPlotChart extends React.Component<
                 genes.map(g => g.entrezGeneId)
             );
             const byGene = base.byGene;
+            const profilesUsed = Object.values(chosenProfileByStudy);
+            const alreadyLogScaled = fetchAlreadyLogScaled(
+                profilesUsed,
+                base.data
+            );
 
             // The single selected "anchor" gene keeps its FULL distribution,
             // drawn from the cohort filtered by everything except its own range,
@@ -375,24 +389,33 @@ export default class MrnaViolinPlotChart extends React.Component<
             }
 
             return {
-                profilesUsed: Object.values(chosenProfileByStudy),
+                profilesUsed,
                 sampleCount: base.count,
                 genes,
                 byGene,
+                alreadyLogScaled: await alreadyLogScaled,
             };
         },
         onError: (e: Error) => {
             console.error('[MrnaViolinPlotChart] fetch error', e);
         },
-        default: { profilesUsed: [], sampleCount: 0, genes: [], byGene: {} },
+        default: {
+            profilesUsed: [],
+            sampleCount: 0,
+            genes: [],
+            byGene: {},
+            alreadyLogScaled: false,
+        },
     });
 
     /**
-     * Log scale is valid as long as no values are negative.
+     * Log scale is valid as long as no values are negative and they aren't
+     * already log-transformed.
      * Zeros are fine because the transform is log₂(x+1), which maps 0 → 0.
      */
     @computed get canLogScale(): boolean {
         if (!this.mrnaData.isComplete) return false;
+        if (this.mrnaData.result!.alreadyLogScaled) return false;
         for (const vals of Object.values(this.mrnaData.result!.byGene)) {
             if ((vals as number[]).some(v => v < 0)) return false;
         }
