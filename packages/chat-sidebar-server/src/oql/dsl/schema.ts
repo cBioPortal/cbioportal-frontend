@@ -107,12 +107,29 @@ const ExonModifier = z
     })
     .strict();
 
+/**
+ * Mutations within a protein domain of the gene's canonical transcript, named in the user's words
+ * ("kinase", "DNA-binding") or as a Pfam accession or name. OQL has no domain syntax: the service
+ * replaces this with the domain's Pfam residue RANGE before serializing.
+ */
+const DomainModifier = z
+    .object({
+        type: z.literal('DOMAIN'),
+        domain: z
+            .string()
+            .trim()
+            .min(1)
+            .max(100),
+    })
+    .strict();
+
 export const MutationModifierSchema = z.union([
     FlagModifier('GERMLINE'),
     FlagModifier('SOMATIC'),
     FlagModifier('DRIVER'),
     RangeModifier,
     ExonModifier,
+    DomainModifier,
 ]);
 
 export const FusionModifierSchema = z.union([
@@ -180,6 +197,14 @@ export const MutationSchema = z
                 m.modifiers?.some(x => x.type === 'RANGE')
             ),
         'EXON and RANGE cannot be combined; use one alteration per exon or range'
+    )
+    .refine(
+        m =>
+            !(
+                m.modifiers?.some(x => x.type === 'DOMAIN') &&
+                m.modifiers?.some(x => x.type === 'RANGE' || x.type === 'EXON')
+            ),
+        'DOMAIN cannot be combined with RANGE or EXON; use one alteration per domain, exon or range'
     );
 
 export const CnaSchema = z
@@ -328,6 +353,8 @@ export type Issue = {
     suggestion?: string;
     /** The gene or variant the issue is about, as written in the query. */
     term?: string;
+    /** The gene track the issue belongs to, when the term is not itself the gene. */
+    gene?: string;
 };
 
 export function schemaIssues(

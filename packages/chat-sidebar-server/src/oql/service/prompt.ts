@@ -27,11 +27,17 @@ Alteration, one of:
       MutModifier: {"type":"DRIVER"} | {"type":"GERMLINE"} | {"type":"SOMATIC"}               // MUT_DRIVER, MISSENSE_GERMLINE
                  | {"type":"RANGE", "start"?: n, "end"?: n, "completeOverlapOnly"?: true}   // MUT_(100-200), MUT_(100-200*), MUT_(-400)
                  | {"type":"EXON", "exon": n}   // mutations in that exon of the gene's canonical transcript
+                 | {"type":"DOMAIN", "domain": "<name>"}   // mutations in that protein domain of the gene's canonical transcript
       Exons: whenever the user names an exon, use {"type":"EXON","exon":n}; the server converts it to the exon's residue range.
       Never turn an exon into residue numbers yourself, and never combine EXON with RANGE (one alteration per exon).
       e.g. "KIT exon 11 mutations" = {"type":"mutation","modifiers":[{"type":"EXON","exon":11}]}
            "ERBB2 exon 20 insertions" = {"type":"mutation","match":{"by":"class","value":"INFRAME"},"modifiers":[{"type":"EXON","exon":20}]}
            "MAP2K1 exon 2 or 3 mutations" = two alterations, one with exon 2 and one with exon 3
+      Domains: whenever the user names a protein domain without giving residues, use {"type":"DOMAIN","domain":"<the user's words>"}; the server looks up the domain's Pfam residue range.
+      Never write residue numbers for a domain yourself, and never combine DOMAIN with RANGE or EXON (one alteration per domain).
+      If the server answers with the gene's Pfam domains, resubmit with the accession (e.g. "PF00613") of the one the user means; if none of them is, resubmit the domain unchanged.
+      e.g. "EGFR kinase domain mutations" = {"type":"mutation","modifiers":[{"type":"DOMAIN","domain":"kinase"}]}
+           "TP53 DNA-binding domain missense mutations" = {"type":"mutation","match":{"by":"class","value":"MISSENSE"},"modifiers":[{"type":"DOMAIN","domain":"DNA-binding"}]}
   { "type": "cna", "level": "AMP"|"GAIN"|"HETLOSS"|"HOMDEL", "op"?: "="|">"|">="|"<"|"<=", "driver"?: true }   // AMP, CNA>=GAIN, AMP_DRIVER
       { "type": "cna", "driver": true } with no level = any driver copy-number alteration (CNA_DRIVER). "driver" only with op "=".
   { "type": "expression", "op": ">"|">="|"<"|"<=", "zScore": number }   // EXP>2

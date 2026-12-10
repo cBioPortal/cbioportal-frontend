@@ -38,6 +38,8 @@ function modifierWords(mods: MutationModifier[] | undefined) {
         else if (m.type === 'GERMLINE') pre.push('germline');
         else if (m.type === 'SOMATIC') pre.push('somatic');
         else if (m.type === 'EXON') post.push(`in exon ${m.exon}`);
+        else if (m.type === 'DOMAIN')
+            post.push(`in the ${m.domain.replace(/\s+domain$/i, '')} domain`);
         else if (m.type === 'RANGE') {
             const span =
                 m.start !== undefined && m.end !== undefined

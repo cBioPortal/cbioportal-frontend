@@ -1,0 +1,233 @@
+{
+  "EGFR": {
+    "transcriptId": "ENST00000275493",
+    "domains": [
+      {
+        "accession": "PF01030",
+        "name": "Recep_L_domain",
+        "description": "Receptor L domain",
+        "start": 57,
+        "end": 167
+      },
+      {
+        "accession": "PF00757",
+        "name": "Furin-like",
+        "description": "Furin-like cysteine rich region",
+        "start": 185,
+        "end": 338
+      },
+      {
+        "accession": "PF01030",
+        "name": "Recep_L_domain",
+        "description": "Receptor L domain",
+        "start": 361,
+        "end": 480
+      },
+      {
+        "accession": "PF14843",
+        "name": "GF_recep_IV",
+        "description": "Growth factor receptor domain IV",
+        "start": 505,
+        "end": 636
+      },
+      {
+        "accession": "PF07714",
+        "name": "Pkinase_Tyr",
+        "description": "Protein tyrosine kinase",
+        "start": 713,
+        "end": 965
+      }
+    ]
+  },
+  "MET": {
+    "transcriptId": "ENST00000397752",
+    "domains": [
+      {
+        "accession": "PF01403",
+        "name": "Sema",
+        "description": "Sema domain",
+        "start": 59,
+        "end": 498
+      },
+      {
+        "accession": "PF01437",
+        "name": "PSI",
+        "description": "Plexin repeat",
+        "start": 520,
+        "end": 561
+      },
+      {
+        "accession": "PF01833",
+        "name": "TIG",
+        "description": "IPT/TIG domain",
+        "start": 563,
+        "end": 654
+      },
+      {
+        "accession": "PF01833",
+        "name": "TIG",
+        "description": "IPT/TIG domain",
+        "start": 657,
+        "end": 728
+      },
+      {
+        "accession": "PF01833",
+        "name": "TIG",
+        "description": "IPT/TIG domain",
+        "start": 742,
+        "end": 815
+      },
+      {
+        "accession": "PF07714",
+        "name": "Pkinase_Tyr",
+        "description": "Protein tyrosine kinase",
+        "start": 1078,
+        "end": 1336
+      }
+    ]
+  },
+  "PIK3CA": {
+    "transcriptId": "ENST00000263967",
+    "domains": [
+      {
+        "accession": "PF02192",
+        "name": "PI3K_p85B",
+        "description": "PI3-kinase family, p85-binding domain",
+        "start": 32,
+        "end": 108
+      },
+      {
+        "accession": "PF00794",
+        "name": "PI3K_rbd",
+        "description": "PI3-kinase family, ras-binding domain",
+        "start": 174,
+        "end": 291
+      },
+      {
+        "accession": "PF00792",
+        "name": "PI3K_C2",
+        "description": "Phosphoinositide 3-kinase C2",
+        "start": 351,
+        "end": 483
+      },
+      {
+        "accession": "PF00613",
+        "name": "PI3Ka",
+        "description": "Phosphoinositide 3-kinase family, accessory domain (PIK domain)",
+        "start": 520,
+        "end": 703
+      },
+      {
+        "accession": "PF00454",
+        "name": "PI3_PI4_kinase",
+        "description": "Phosphatidylinositol 3- and 4-kinase",
+        "start": 798,
+        "end": 1014
+      }
+    ]
+  },
+  "TP53": {
+    "transcriptId": "ENST00000269305",
+    "domains": [
+      {
+        "accession": "PF08563",
+        "name": "P53_TAD",
+        "description": "P53 transactivation motif",
+        "start": 6,
+        "end": 29
+      },
+      {
+        "accession": "PF00870",
+        "name": "P53",
+        "description": "P53 DNA-binding domain",
+        "start": 95,
+        "end": 288
+      },
+      {
+        "accession": "PF07710",
+        "name": "P53_tetramer",
+        "description": "P53 tetramerisation motif",
+        "start": 318,
+        "end": 358
+      }
+    ]
+  },
+  "BRCA1": {
+    "transcriptId": "ENST00000357654",
+    "domains": [
+      {
+        "accession": "PF00097",
+        "name": "zf-C3HC4",
+        "description": "Zinc finger, C3HC4 type (RING finger)",
+        "start": 24,
+        "end": 64
+      },
+      {
+        "accession": "PF12820",
+        "name": "BRCT_assoc",
+        "description": "Serine-rich domain associated with BRCT",
+        "start": 344,
+        "end": 507
+      },
+      {
+        "accession": "PF04873",
+        "name": "EIN3",
+        "description": "Ethylene insensitive 3",
+        "start": 648,
+        "end": 978
+      },
+      {
+        "accession": "PF00533",
+        "name": "BRCT",
+        "description": "BRCA1 C Terminus (BRCT) domain",
+        "start": 1662,
+        "end": 1723
+      },
+      {
+        "accession": "PF00533",
+        "name": "BRCT",
+        "description": "BRCA1 C Terminus (BRCT) domain",
+        "start": 1757,
+        "end": 1842
+      }
+    ]
+  },
+  "KRAS": {
+    "transcriptId": "ENST00000311936",
+    "domains": [
+      {
+        "accession": "PF00071",
+        "name": "Ras",
+        "description": "Ras family",
+        "start": 5,
+        "end": 164
+      }
+    ]
+  },
+  "JAK2": {
+    "transcriptId": "ENST00000381652",
+    "domains": [
+      {
+        "accession": "PF00017",
+        "name": "SH2",
+        "description": "SH2 domain",
+        "start": 401,
+        "end": 481
+      },
+      {
+        "accession": "PF07714",
+        "name": "Pkinase_Tyr",
+        "description": "Protein tyrosine kinase",
+        "start": 546,
+        "end": 805
+      },
+      {
+        "accession": "PF07714",
+        "name": "Pkinase_Tyr",
+        "description": "Protein tyrosine kinase",
+        "start": 849,
+        "end": 1120
+      }
+    ]
+  }
+}

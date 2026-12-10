@@ -16,7 +16,7 @@ function target(path: Path): { kind: 'gene' | 'alteration'; at: Path } | null {
     return null;
 }
 
-/** OQL for an alteration, or plain words when it has no OQL form yet (an unresolved exon). */
+/** OQL for an alteration, or plain words when it has no OQL form yet (an unresolved exon or domain). */
 function label(a: Alteration, gene: string): string {
     try {
         return `${gene}: ${serializeAlteration(a)}`;

@@ -12,6 +12,10 @@ function mutationModifier(m: MutationModifier): string {
         throw new Error(
             `exon ${m.exon} must be resolved to a residue range before serializing`
         );
+    if (m.type === 'DOMAIN')
+        throw new Error(
+            `domain "${m.domain}" must be resolved to a residue range before serializing`
+        );
     if (m.type !== 'RANGE') return m.type;
     return `(${m.start ?? ''}-${m.end ?? ''}${
         m.completeOverlapOnly ? '*' : ''
