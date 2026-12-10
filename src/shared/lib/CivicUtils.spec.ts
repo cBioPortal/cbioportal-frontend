@@ -1,9 +1,13 @@
 import { assert } from 'chai';
 import { MobxPromise } from 'cbioportal-frontend-commons';
-import { getCivicEntry } from 'cbioportal-utils';
+import { getCivicEntry, ICivicVariantIndex } from 'cbioportal-utils';
 
-import { Mutation } from 'cbioportal-ts-api-client';
-import { fetchCivicGenes, fetchCivicVariants } from './CivicUtils';
+import { DiscreteCopyNumberData, Mutation } from 'cbioportal-ts-api-client';
+import {
+    fetchCivicGenes,
+    fetchCivicVariants,
+    getCivicCNAVariants,
+} from './CivicUtils';
 import {
     getCivicGenes,
     getExpectedCivicEntry,
@@ -12,6 +16,97 @@ import {
 } from '../../test/CivicMockUtils';
 
 describe('CivicUtils', () => {
+    describe('getCivicCNAVariants', () => {
+        const civicVariants: ICivicVariantIndex = {
+            RAF1: {
+                Amplification: {
+                    id: 591,
+                    name: 'Amplification',
+                    description: '',
+                    url: 'https://civicdb.org/variants/591/summary',
+                    evidenceCounts: {},
+                },
+                Deletion: {
+                    id: 592,
+                    name: 'Deletion',
+                    description: '',
+                    url: 'https://civicdb.org/variants/592/summary',
+                    evidenceCounts: {},
+                },
+            },
+        };
+        const uppercaseCivicVariants: ICivicVariantIndex = {
+            RAF1: {
+                AMPLIFICATION: {
+                    id: 591,
+                    name: 'AMPLIFICATION',
+                    description: '',
+                    url: 'https://civicdb.org/variants/591/summary',
+                    evidenceCounts: {},
+                },
+                DELETION: {
+                    id: 592,
+                    name: 'DELETION',
+                    description: '',
+                    url: 'https://civicdb.org/variants/592/summary',
+                    evidenceCounts: {},
+                },
+            },
+        };
+
+        it('returns uppercase amplification for copy-number alteration 2', () => {
+            const copyNumberData = [
+                { alteration: 2 } as DiscreteCopyNumberData,
+            ];
+
+            assert.deepEqual(
+                getCivicCNAVariants(
+                    copyNumberData,
+                    'RAF1',
+                    uppercaseCivicVariants
+                ),
+                { RAF1: uppercaseCivicVariants.RAF1.AMPLIFICATION }
+            );
+        });
+
+        it('returns uppercase deletion for copy-number alteration -2', () => {
+            const copyNumberData = [
+                { alteration: -2 } as DiscreteCopyNumberData,
+            ];
+
+            assert.deepEqual(
+                getCivicCNAVariants(
+                    copyNumberData,
+                    'RAF1',
+                    uppercaseCivicVariants
+                ),
+                { RAF1: uppercaseCivicVariants.RAF1.DELETION }
+            );
+        });
+
+        it('returns amplification for copy-number alteration 2', () => {
+            const copyNumberData = [
+                { alteration: 2 } as DiscreteCopyNumberData,
+            ];
+
+            assert.deepEqual(
+                getCivicCNAVariants(copyNumberData, 'RAF1', civicVariants),
+                { RAF1: civicVariants.RAF1.Amplification }
+            );
+        });
+
+        it('returns deletion for copy-number alteration -2', () => {
+            const copyNumberData = [
+                { alteration: -2 } as DiscreteCopyNumberData,
+            ];
+
+            assert.deepEqual(
+                getCivicCNAVariants(copyNumberData, 'RAF1', civicVariants),
+                { RAF1: civicVariants.RAF1.Deletion }
+            );
+        });
+    });
+
     const emptyMutationData: MobxPromise<Mutation[]> = {
         result: [],
         status: 'complete' as 'complete',

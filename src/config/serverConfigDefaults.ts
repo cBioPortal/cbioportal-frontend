@@ -232,6 +232,8 @@ export const ServerConfigDefaults: Partial<IServerConfig> = {
 
     skin_patient_view_custom_sample_type_colors_json: '',
 
+    skin_patient_view_mrna_cancer_type_gene_lists_json: '',
+
     studyview_max_samples_selected: 0,
 
     studyview_clinical_attribute_chart_count: 20,
