@@ -1545,10 +1545,13 @@ export class EmbeddingsPanel extends React.Component<
 
     // A hidden category is removed in either mode; a selection only removes
     // its remainder in filter mode (highlight dims it instead).
+    // Shared with the other panels, so the page filter's exclusions stay
+    // out: a patient map keys a point by one of its samples, which another
+    // panel's sample-level exclusion would otherwise hide.
     @computed get ownHiddenSampleKeys(): Set<string> {
         const keys = new Set<string>(this.hiddenCategoryKeys);
         if (this.props.selectionEffect === 'filter') {
-            this.excludedKeys.forEach(key => keys.add(key));
+            this.localSelectionExcludedKeys.forEach(key => keys.add(key));
         }
         return keys;
     }
@@ -1619,6 +1622,10 @@ export class EmbeddingsPanel extends React.Component<
         if (processedData.length === 0) {
             return [];
         }
+        const pageFilteredKeys =
+            this.props.selectionEffect === 'filter'
+                ? this.storeExcludedKeys
+                : new Set<string>();
 
         // hiddenSampleKeys is the cross-panel identity filter (filter mode
         // only); hiddenQcCategories matches by name.
@@ -1627,6 +1634,7 @@ export class EmbeddingsPanel extends React.Component<
             const key = point.sampleId || point.patientId || '';
             return (
                 !this.hiddenSampleKeysMirror.has(key) &&
+                !pageFilteredKeys.has(key) &&
                 !this.hiddenQcCategoriesMirror.has(label)
             );
         });
