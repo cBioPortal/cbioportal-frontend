@@ -207,6 +207,7 @@ export const ServerConfigDefaults: Partial<IServerConfig> = {
     skin_home_page_show_unauthorized_studies: false,
 
     study_availability_enabled: false,
+    oql_wizard_enabled: false,
 
     skin_home_page_unauthorized_studies_global_message:
         'The study is unauthorized. You need to request access.',
@@ -230,6 +231,8 @@ export const ServerConfigDefaults: Partial<IServerConfig> = {
     skin_patient_view_tables_default_sort_column: 'Annotation',
 
     skin_patient_view_custom_sample_type_colors_json: '',
+
+    skin_patient_view_mrna_cancer_type_gene_lists_json: '',
 
     studyview_max_samples_selected: 0,
 
