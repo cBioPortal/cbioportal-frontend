@@ -101,7 +101,11 @@ import { ResourceViewerStore } from 'shared/components/resourceViewer/ResourceVi
 import ResourceViewerTab from 'shared/components/resourceViewer/ResourceViewerTab';
 import resourceViewerStyles from 'shared/components/resourceViewer/styles.module.scss';
 import { ResourceTableTab } from 'shared/api/resourceTableClient';
-import { isStudyWideResource } from 'shared/lib/ResourceTableUtils';
+import {
+    isStudyWideResource,
+    resourceIdsInEveryStudy,
+} from 'shared/lib/ResourceTableUtils';
+import { hasEmbeddingForStudies } from 'shared/components/embeddings/embeddingSources';
 
 export interface IStudyViewPageProps {
     routing: any;
@@ -160,7 +164,9 @@ export default class StudyViewPage extends React.Component<
     @observable private toolbarLeft: number = 0;
 
     private readonly resourceTableStore = new ResourceTableStore({
-        hideResource: isHiddenFromResourceViews,
+        hideResource: resourceId =>
+            isHiddenFromResourceViews(resourceId) ||
+            !this.isResourceInEveryStudy(resourceId),
     });
     private readonly resourceTableStores = new Map<
         string,
@@ -525,6 +531,24 @@ export default class StudyViewPage extends React.Component<
         }
     }
 
+    // With several studies queried, a resource gets a tab only when every one
+    // of them has it, so one study's imaging is not offered as the cohort's.
+    @computed get resourceIdsSharedByAllStudies(): Set<string> | undefined {
+        const studies = this.store.queriedPhysicalStudyIds;
+        const definitions = this.store.resourceDefinitions;
+        if (!studies.isComplete || !definitions.isComplete) {
+            return undefined;
+        }
+        return resourceIdsInEveryStudy(definitions.result, studies.result);
+    }
+
+    private isResourceInEveryStudy(resourceId: string): boolean {
+        if ((this.store.queriedPhysicalStudyIds.result || []).length <= 1) {
+            return true;
+        }
+        return !!this.resourceIdsSharedByAllStudies?.has(resourceId);
+    }
+
     @computed get visibleResourceDefinitions() {
         return (this.store.resourceDefinitions.result || []).filter(
             d => !isHiddenFromResourceViews(d.resourceId)
@@ -540,23 +564,18 @@ export default class StudyViewPage extends React.Component<
     }
 
     @computed get hasEmbeddingSupport() {
-        // Check if EMBEDDINGS feature flag is enabled
-        if (
-            !this.props.appStore.featureFlagStore.has(
+        // queriedPhysicalStudyIds, not studyIds: the latter holds the virtual
+        // study's own id when one is queried, which matches no map. Keep the tab
+        // while it resolves so a deep link does not land on a blank page.
+        if (!this.store.queriedPhysicalStudyIds.isComplete) {
+            return true;
+        }
+        return hasEmbeddingForStudies({
+            studyIds: this.store.queriedPhysicalStudyIds.result,
+            hasFeatureFlag: this.props.appStore.featureFlagStore.has(
                 FeatureFlagEnum.EMBEDDINGS
-            )
-        ) {
-            return false;
-        }
-
-        // Check if we have any studies
-        if (this.store.studyIds.length === 0) {
-            return false;
-        }
-
-        // Embeddings tab itself will handle checking if the remote data
-        // supports the current studies, so we just enable the tab here
-        return true;
+            ),
+        });
     }
 
     @computed get isLoading() {

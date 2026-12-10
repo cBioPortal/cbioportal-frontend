@@ -333,8 +333,10 @@ export default class ResultsViewURLWrapper
     }
 
     /**
-     * Retrieve user settings as stored in hash query param
-     * and remove query param from hash afterwards
+     * Retrieve user settings as stored in hash query param.
+     * The hash stays in the URL, because React can construct a page more
+     * than once before mounting it, and each construction must find the
+     * settings. clearBookmarkUserSettingsHash removes it once the page mounts.
      */
     private extractBookmarkUserSettings(routing: ExtendedRouterStore) {
         let hash = routing.location.hash;
@@ -342,13 +344,20 @@ export default class ResultsViewURLWrapper
             return;
         }
 
-        routing.location.hash = '';
-
         const params = parse(hash);
 
         let userSettingsJson = params[USER_SETTINGS_QUERY_PARAM];
         if (userSettingsJson) {
             this.userSettingsParam = JSON.parse(userSettingsJson as string);
+        }
+    }
+
+    /**
+     * Remove the bookmark user settings from the URL hash
+     */
+    public clearBookmarkUserSettingsHash() {
+        if (this.routing.location.hash) {
+            this.routing.location.hash = '';
         }
     }
 
