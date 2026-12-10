@@ -40,6 +40,7 @@ import MutationTableWrapper from './mutation/MutationTableWrapper';
 import { PatientViewPageInner } from 'pages/patientView/PatientViewPage';
 import { Else, If } from 'react-if';
 import { PatientViewPlotsTabWrapper } from './PatientViewPlotsTabWrapper';
+import { buildFusionViewerTab } from './fusionViewer/fusionViewerPatientTab';
 import PatientSimilarityMap from './similarityMap/PatientSimilarityMap';
 import { getEmbeddingOptionsForSamples } from './similarityMap/PatientSimilarityMapUtils';
 import { getLoadedEmbeddingOptions } from 'shared/components/embeddings/embeddingSources';
@@ -968,6 +969,23 @@ export function tabs(
     pageComponent.resourceTabs.component &&
         /* @ts-ignore */
         tabs.push(...pageComponent.resourceTabs.component);
+
+    // Shown whenever the patient has a drawable SV (see buildFusionViewerTab).
+    if ((pageComponent.patientViewPageStore.studies.result || []).length > 0) {
+        tabs.push(
+            buildFusionViewerTab(
+                PatientViewPageTabs.FusionViewer,
+                pageComponent.patientViewPageStore.structuralVariantData,
+                urlWrapper.activeTabId,
+                pageComponent.patientViewPageStore.studies.result[0]
+                    ?.referenceGenome,
+                urlWrapper.query.fusionId,
+                fusionId =>
+                    // replace: clicking through fusions shouldn't flood history
+                    urlWrapper.updateURL({ fusionId }, undefined, false, true)
+            )
+        );
+    }
 
     tabs.push(...buildCustomTabs(pageComponent.customTabs));
 

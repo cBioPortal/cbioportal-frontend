@@ -97,7 +97,10 @@ import { ResourceViewerStore } from 'shared/components/resourceViewer/ResourceVi
 import ResourceViewerTab from 'shared/components/resourceViewer/ResourceViewerTab';
 import resourceViewerStyles from 'shared/components/resourceViewer/styles.module.scss';
 import { ResourceTableTab } from 'shared/api/resourceTableClient';
-import { isStudyWideResource } from 'shared/lib/ResourceTableUtils';
+import {
+    isStudyWideResource,
+    resourceIdsInEveryStudy,
+} from 'shared/lib/ResourceTableUtils';
 import { hasEmbeddingForStudies } from 'shared/components/embeddings/embeddingSources';
 
 export interface IStudyViewPageProps {
@@ -157,7 +160,9 @@ export default class StudyViewPage extends React.Component<
     @observable private toolbarLeft: number = 0;
 
     private readonly resourceTableStore = new ResourceTableStore({
-        hideResource: isHiddenFromResourceViews,
+        hideResource: resourceId =>
+            isHiddenFromResourceViews(resourceId) ||
+            !this.isResourceInEveryStudy(resourceId),
     });
     private readonly resourceTableStores = new Map<
         string,
@@ -542,6 +547,24 @@ export default class StudyViewPage extends React.Component<
                 this.urlWrapper.setTab(StudyViewPageTabKeyEnum.FILES_AND_LINKS);
             }
         }
+    }
+
+    // With several studies queried, a resource gets a tab only when every one
+    // of them has it, so one study's imaging is not offered as the cohort's.
+    @computed get resourceIdsSharedByAllStudies(): Set<string> | undefined {
+        const studies = this.store.queriedPhysicalStudyIds;
+        const definitions = this.store.resourceDefinitions;
+        if (!studies.isComplete || !definitions.isComplete) {
+            return undefined;
+        }
+        return resourceIdsInEveryStudy(definitions.result, studies.result);
+    }
+
+    private isResourceInEveryStudy(resourceId: string): boolean {
+        if ((this.store.queriedPhysicalStudyIds.result || []).length <= 1) {
+            return true;
+        }
+        return !!this.resourceIdsSharedByAllStudies?.has(resourceId);
     }
 
     @computed get visibleResourceDefinitions() {

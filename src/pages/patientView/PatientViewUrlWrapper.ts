@@ -33,6 +33,7 @@ export type PatientViewUrlQuery = {
     pathologySlideSettings: PathologySlideSettings;
     /** Resources whose viewer tab is open beside their table tab, comma separated. */
     openResources?: string;
+    fusionId?: string;
     genomicEvolutionSettings: {
         showTimeline?: string;
 
@@ -72,6 +73,9 @@ export default class PatientViewUrlWrapper extends URLWrapper<
                 },
             },
             openResources: { isSessionProp: false },
+            // Not hashed: the tabs remount on hash change, and selecting a
+            // fusion in the viewer rewrites this param.
+            fusionId: { isSessionProp: false },
             genomicEvolutionSettings: {
                 isSessionProp: false,
                 nestedObjectProps: {
