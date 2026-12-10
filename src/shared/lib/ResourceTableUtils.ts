@@ -252,3 +252,24 @@ export function isResourceViewerTab(
         isStudyWideResource(tab)
     );
 }
+
+/** The resources that every one of these studies defines. */
+export function resourceIdsInEveryStudy(
+    definitions: { studyId: string; resourceId: string }[],
+    studyIds: string[]
+): Set<string> {
+    const studiesByResource = new Map<string, Set<string>>();
+    for (const { studyId, resourceId } of definitions) {
+        if (!studiesByResource.has(resourceId)) {
+            studiesByResource.set(resourceId, new Set());
+        }
+        studiesByResource.get(resourceId)!.add(studyId);
+    }
+    const inEvery = new Set<string>();
+    studiesByResource.forEach((studies, resourceId) => {
+        if (studyIds.every(id => studies.has(id))) {
+            inEvery.add(resourceId);
+        }
+    });
+    return inEvery;
+}

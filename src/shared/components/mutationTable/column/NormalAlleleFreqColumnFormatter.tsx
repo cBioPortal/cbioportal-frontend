@@ -14,7 +14,7 @@ export default class NormalAlleleFreqColumnFormatter {
             mutations
         );
 
-        if (frequency) {
+        if (frequency !== null) {
             const altReads = mutations[0].normalAltCount;
             const refReads = mutations[0].normalRefCount;
 
@@ -33,7 +33,7 @@ export default class NormalAlleleFreqColumnFormatter {
             mutations
         );
 
-        if (frequency) {
+        if (frequency !== null) {
             return getFormattedFrequencyValue(frequency);
         }
 
@@ -54,6 +54,8 @@ export default class NormalAlleleFreqColumnFormatter {
             return null;
         }
 
-        return altReads / (altReads + refReads);
+        const frequency = altReads / (altReads + refReads);
+
+        return isNaN(frequency) ? null : frequency;
     }
 }
