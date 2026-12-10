@@ -13,6 +13,7 @@ export enum PatientViewPageTabs {
     Plots = 'plots',
     ImmuneSignature = 'immuneSignature',
     SimilarityMap = 'similarityMap',
+    FusionViewer = 'fusionViewer',
 }
 
 export const PatientViewResourceTabPrefix = 'openResource_';
