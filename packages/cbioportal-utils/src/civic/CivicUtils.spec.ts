@@ -180,5 +180,85 @@ describe('CivicUtils', () => {
                 }
             );
         });
+        it('Returns civicVariants map for uppercase CNA deletion', async () => {
+            const uppercaseDeletionCnaGenes = {
+                RAF1: {
+                    ...civicCnaGenes.RAF1,
+                    variants: {
+                        DELETION: {
+                            id: 592,
+                            name: 'DELETION',
+                            description: '',
+                            url: 'https://civicdb.org/variants/592/summary',
+                            evidenceCounts: {},
+                        },
+                    },
+                },
+            } as any;
+
+            const civicVariants = await getCivicVariants(
+                uppercaseDeletionCnaGenes,
+                undefined
+            );
+
+            assert.deepEqual(civicVariants, {
+                RAF1: {
+                    DELETION: uppercaseDeletionCnaGenes.RAF1.variants.DELETION,
+                },
+            });
+        });
+        it('Returns civicVariants map for title-case CNA amplification', async () => {
+            const titleCaseCnaGenes = {
+                RAF1: {
+                    ...civicCnaGenes.RAF1,
+                    variants: {
+                        Amplification: {
+                            ...civicCnaGenes.RAF1.variants.AMPLIFICATION,
+                            name: 'Amplification',
+                        },
+                    },
+                },
+            } as any;
+
+            const civicVariants = await getCivicVariants(
+                titleCaseCnaGenes,
+                undefined
+            );
+
+            assert.deepEqual(civicVariants, {
+                RAF1: {
+                    Amplification:
+                        titleCaseCnaGenes.RAF1.variants.Amplification,
+                },
+            });
+        });
+
+        it('Returns civicVariants map for title-case CNA deletion', async () => {
+            const titleCaseCnaGenes = {
+                RAF1: {
+                    ...civicCnaGenes.RAF1,
+                    variants: {
+                        Deletion: {
+                            id: 592,
+                            name: 'Deletion',
+                            description: '',
+                            url: 'https://civicdb.org/variants/592/summary',
+                            evidenceCounts: {},
+                        },
+                    },
+                },
+            } as any;
+
+            const civicVariants = await getCivicVariants(
+                titleCaseCnaGenes,
+                undefined
+            );
+
+            assert.deepEqual(civicVariants, {
+                RAF1: {
+                    Deletion: titleCaseCnaGenes.RAF1.variants.Deletion,
+                },
+            });
+        });
     });
 });
