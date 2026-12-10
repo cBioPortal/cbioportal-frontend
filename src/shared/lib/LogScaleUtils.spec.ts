@@ -185,6 +185,27 @@ describe('LogScaleUtils', () => {
                 })
             );
         });
+        it('ignores mentions of log that are negated', () => {
+            assert.isFalse(
+                isLabelledLogScaled({
+                    name: 'mRNA expression (TPM, not log-transformed)',
+                })
+            );
+            assert.isFalse(
+                isLabelledLogScaled({ description: 'Non-log RSEM values' })
+            );
+            assert.isFalse(
+                isLabelledLogScaled({
+                    description: 'FPKM without log2 transformation',
+                })
+            );
+            assert.isTrue(
+                isLabelledLogScaled({
+                    name: 'mRNA expression (not batch corrected, log2)',
+                }),
+                'only the negated mention is ignored'
+            );
+        });
         it('handles missing fields', () => {
             assert.isFalse(isLabelledLogScaled({}));
         });
@@ -366,6 +387,63 @@ describe('LogScaleUtils', () => {
             );
             assert.isTrue(again[IMVIGOR_TPM.molecularProfileId]);
             assert.equal(api.requests.length, 1);
+        });
+
+        it('shares a check that is still in flight', async () => {
+            const api = fakeApi({
+                [IMVIGOR_TPM.molecularProfileId]: [13.3, 19.5],
+            });
+            // not awaited one after the other: the second call starts while
+            //  the request of the first is pending
+            const [first, second] = await Promise.all([
+                fetchHousekeepingVerdicts(
+                    [IMVIGOR_TPM],
+                    values(
+                        IMVIGOR_TPM.molecularProfileId,
+                        range(20, i => i)
+                    ),
+                    api.fetch
+                ),
+                fetchHousekeepingVerdicts(
+                    [IMVIGOR_TPM],
+                    values(
+                        IMVIGOR_TPM.molecularProfileId,
+                        range(40, i => i)
+                    ),
+                    api.fetch
+                ),
+            ]);
+            assert.isTrue(first[IMVIGOR_TPM.molecularProfileId]);
+            assert.isTrue(second[IMVIGOR_TPM.molecularProfileId]);
+            assert.equal(
+                api.requests.length,
+                1,
+                'the pending check has enough samples for a verdict'
+            );
+        });
+
+        it('checks again with more samples while a check of too few is in flight', async () => {
+            const api = fakeApi({
+                [IMVIGOR_TPM.molecularProfileId]: [13.3, 19.5],
+            });
+            const [few, more] = await Promise.all([
+                fetchHousekeepingVerdicts(
+                    [IMVIGOR_TPM],
+                    values(IMVIGOR_TPM.molecularProfileId, [1, 2, 3]),
+                    api.fetch
+                ),
+                fetchHousekeepingVerdicts(
+                    [IMVIGOR_TPM],
+                    values(
+                        IMVIGOR_TPM.molecularProfileId,
+                        range(20, i => i)
+                    ),
+                    api.fetch
+                ),
+            ]);
+            assert.isUndefined(few[IMVIGOR_TPM.molecularProfileId]);
+            assert.isTrue(more[IMVIGOR_TPM.molecularProfileId]);
+            assert.equal(api.requests.length, 2);
         });
 
         it('checks again when more samples are plotted after too few', async () => {

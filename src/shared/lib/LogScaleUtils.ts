@@ -32,6 +32,14 @@ const LOG_SCALED_DATATYPES = ['LOG2-VALUE', 'Z-SCORE'];
 // Matches "log", "log2", "log10", "log-transformed", "log TPM", "log2cpm", ...
 const LOG_SCALED_TEXT = /\blog/i;
 
+// "not log-transformed", "non-log", "without log2" say the opposite, so they are
+// removed before looking for a mention of log.
+const NOT_LOG_SCALED_TEXT = /\b(?:not|non|no|without)[\s-]*log\w*/gi;
+
+function mentionsLog(text: string): boolean {
+    return LOG_SCALED_TEXT.test(text.replace(NOT_LOG_SCALED_TEXT, ''));
+}
+
 // Linear expression values are never meaningfully negative. Batch-corrected
 // RSEM (TCGA PanCanAtlas) contains small negatives, down to about -0.2, so only
 // values below this threshold are taken as evidence of a log scale.
@@ -71,8 +79,8 @@ export function isLabelledLogScaled(
     profile: Partial<Pick<MolecularProfile, 'name' | 'description'>>
 ): boolean {
     return (
-        LOG_SCALED_TEXT.test(profile.name || '') ||
-        LOG_SCALED_TEXT.test(profile.description || '')
+        mentionsLog(profile.name || '') ||
+        mentionsLog(profile.description || '')
     );
 }
 
@@ -156,7 +164,8 @@ function fetchMolecularDataFromApi(
 type HousekeepingCheck = {
     samplesChecked: number;
     verdict: Promise<boolean | undefined>;
-    // whether the verdict turned out undefined
+    // whether the verdict turned out undefined; undefined while the request is
+    //  pending
     inconclusive?: boolean;
 };
 
@@ -176,9 +185,16 @@ function needsHousekeepingCheck(
     sampleCount: number
 ): boolean {
     const check = housekeepingChecks[molecularProfileId];
-    return (
-        !check || (!!check.inconclusive && sampleCount > check.samplesChecked)
-    );
+    if (!check) {
+        return true;
+    }
+    // A pending check of too few samples for a log verdict may turn out
+    // inconclusive as well, so a caller with more samples doesn't wait for it.
+    const mayBeInconclusive =
+        check.inconclusive === undefined
+            ? check.samplesChecked < MIN_SAMPLES_FOR_LOG_SCALED_VERDICT
+            : check.inconclusive;
+    return mayBeInconclusive && sampleCount > check.samplesChecked;
 }
 
 /**
