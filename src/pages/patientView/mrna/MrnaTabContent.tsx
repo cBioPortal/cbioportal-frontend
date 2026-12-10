@@ -1,6 +1,6 @@
 import * as React from 'react';
 import _ from 'lodash';
-import { observer } from 'mobx-react';
+import { observer, Observer } from 'mobx-react';
 import { action, computed, makeObservable, observable } from 'mobx';
 import {
     VictoryArea,
@@ -14,6 +14,7 @@ import {
 import {
     axisTickLabelStyles,
     CBIOPORTAL_VICTORY_THEME,
+    CheckedSelect,
     computeLogFloor,
     DefaultTooltip,
     formatValueTick,
@@ -25,6 +26,7 @@ import {
     DiscreteCopyNumberData,
     Gene,
     Mutation,
+    NumericGeneMolecularData,
     StructuralVariant,
 } from 'cbioportal-ts-api-client';
 import {
@@ -34,22 +36,25 @@ import {
 } from 'shared/components/plots/PlotsTabUtils';
 import { Modal, Button } from 'react-bootstrap';
 import LoadingIndicator from 'shared/components/loadingIndicator/LoadingIndicator';
-import LazyMobXTable, {
-    Column,
-} from 'shared/components/lazyMobXTable/LazyMobXTable';
 import ChartContainer from 'shared/components/ChartContainer/ChartContainer';
 import { SampleLabelHTML } from 'shared/components/sampleLabel/SampleLabel';
 import SampleInline from 'pages/patientView/patientHeader/SampleInline';
 import SampleManager from 'pages/patientView/SampleManager';
+import LazyMobXTable, {
+    Column,
+} from 'shared/components/lazyMobXTable/LazyMobXTable';
 import { PatientViewPageStore } from 'pages/patientView/clinicalInformation/PatientViewPageStore';
-import { ReferenceCohortMode } from 'pages/patientView/clinicalInformation/PatientViewPlotsStore';
-import ReferenceCohortModal from 'pages/patientView/mrna/ReferenceCohortModal';
+import {
+    ReferenceCohort,
+    ReferenceCohortMode,
+} from 'pages/patientView/clinicalInformation/PatientViewPlotsStore';
 import MolecularProfileSelector from 'shared/components/MolecularProfileSelector';
 import InfoIcon from 'shared/components/InfoIcon';
-import ReactSelect1 from 'react-select1';
-import { GenesSelection } from 'pages/resultsView/enrichments/GeneBarPlot';
-import { GeneOptionLabel } from 'pages/resultsView/enrichments/EnrichmentsUtil';
-import { SingleGeneQuery } from 'shared/lib/oql/oql-parser';
+import MrnaGeneListSelect, {
+    IGeneListOption,
+    sameGeneSet,
+} from 'pages/patientView/mrna/MrnaGeneListSelect';
+import MrnaCustomGeneListEditor from 'pages/patientView/mrna/MrnaCustomGeneListEditor';
 import {
     MRNA_TAB_PICKER_GENE_GROUPS,
     MRNA_TAB_PATIENT_GENE_GROUPS,
@@ -70,10 +75,10 @@ type ExpressionTableRow = {
 const EXPR_GENE_COL_W = 110;
 const EXPR_LABELS_COL_W = 150;
 const EXPR_ADD_COL_W = 30;
-// Shared size for the add/remove +/✓ icons wherever they appear (table row,
-// the "Add gene sets" button, and the gene-sets popover) so they stay uniform.
 const ADD_ICON_FONT_SIZE = 10;
 const EXPR_SAMPLE_COL_W = 80;
+// Narrowest the left column (controls and expression table) gets.
+const CONTROLS_COLUMN_MIN_W = 420;
 // Expression table page size — pagination/"Show more" only appear once
 // there are more genes than this.
 const EXPR_TABLE_PAGE_SIZE = 50;
@@ -96,7 +101,7 @@ const EXPR_TABLE_PAGE_SIZE = 50;
 // sample-label tooltip included) instead of the other way around. 20 is
 // comfortably inside that (10, 1070) window.
 const DROPDOWN_WRAPPER_STYLE: React.CSSProperties = {
-    width: 400,
+    width: '100%',
     position: 'relative',
     zIndex: 20,
 };
@@ -113,12 +118,31 @@ const MRNA_PROFILE_DROPDOWN_WRAPPER_STYLE: React.CSSProperties = {
     zIndex: (DROPDOWN_WRAPPER_STYLE.zIndex as number) + 1,
 };
 
-// GenesSelection (see renderGeneSetsButton) slices a selected preset's gene
-// list down to defaultNumberOfGenes by default, capped at maxNumberOfGenes.
-// The largest predefined gene set here has ~180 genes, so this needs to be
-// comfortably above that for selecting a preset to include all of it by
-// default (Array.slice past the end just returns everything, so a generous
-// cap is harmless for smaller sets).
+// The gene-list picker sits below the reference-cohort picker, so it stays
+// one step under it for the same reason.
+const GENE_LIST_DROPDOWN_WRAPPER_STYLE: React.CSSProperties = {
+    ...DROPDOWN_WRAPPER_STYLE,
+    zIndex: (DROPDOWN_WRAPPER_STYLE.zIndex as number) - 1,
+};
+
+// A control in the left column: its label, info icon and any status on one
+// line, with the dropdown on the line below.
+const CONTROL_ROW_STYLE: React.CSSProperties = {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 8,
+    rowGap: 4,
+    marginBottom: 16,
+};
+
+const CONTROL_LINE_BREAK_STYLE: React.CSSProperties = {
+    flexBasis: '100%',
+    height: 0,
+};
+
+// Largest custom gene list the picker will plot. The largest predefined list
+// has ~180 genes, so this stays comfortably above that.
 const GENES_SELECTION_MAX_GENES = 200;
 
 // Hard cap on how many genes the chart will draw at once. Selecting more than
@@ -141,8 +165,22 @@ interface IMrnaTabContentProps {
     sampleManager: SampleManager | null;
 }
 
+interface ICohortStats {
+    median: number;
+    mad: number;
+    sortedTransformed: number[];
+    sortedRaw: number[];
+}
+
+interface IPatientSampleScore {
+    value: number;
+    z: number;
+    percentile: number;
+}
+
 interface IBoxDatum {
     x: number;
+    stroke: string;
     min: number;
     q1: number;
     median: number;
@@ -160,6 +198,9 @@ interface IPoint {
     rawValue?: number;
     geneSymbol?: string;
     entrezGeneId?: number;
+    // The reference cohort this point is plotted in.
+    cohortMode?: ReferenceCohortMode;
+    cohortLabel?: string;
     zScore?: number;
     percentile?: number;
     // The sample's other alterations in this row's gene, for the bubble
@@ -174,6 +215,42 @@ const RED = '#e8493a';
 // Half-height of the jitter band around a gene row. Kept below the box
 // half-height (h in boxLines) so the jittered cohort dots stay inside the box.
 const BOX_BAND = 0.18;
+
+// Colors of a reference cohort's box, cohort dots and violin. With a single
+// cohort everything is drawn in the neutral grays; with several, each cohort
+// gets its own hue ("all" stays gray).
+interface ICohortColors {
+    box: string;
+    dots: string;
+    violinFill: string;
+    violinStroke: string;
+}
+const NEUTRAL_COHORT_COLORS: ICohortColors = {
+    box: '#333333',
+    dots: '#7e7e7e',
+    violinFill: '#bdbdbd',
+    violinStroke: '#8a8a8a',
+};
+const COHORT_COLORS: { [mode in ReferenceCohortMode]: ICohortColors } = {
+    'cancer-type-detailed': {
+        box: '#2b5ca8',
+        dots: '#3366cc',
+        violinFill: '#9fb7e5',
+        violinStroke: '#3366cc',
+    },
+    'cancer-type': {
+        box: '#b35f00',
+        dots: '#e08a1e',
+        violinFill: '#f3c58a',
+        violinStroke: '#e08a1e',
+    },
+    all: NEUTRAL_COHORT_COLORS,
+};
+// Gap between the cohort groups of neighboring genes, in category units
+// (one unit per cohort box).
+const COHORT_GROUP_GAP = 1;
+// Matches the axis line color of CBIOPORTAL_VICTORY_THEME.
+const GENE_AXIS_COLOR = 'black';
 const OUTLIER_HI_PERCENTILE = 0.95; // patient ≥ 95th percentile = over-expressed
 const OUTLIER_LO_PERCENTILE = 0.05; // patient ≤ 5th percentile = under-expressed
 
@@ -282,6 +359,32 @@ function geneBackgroundOverlay(symbol: string, curated: any): JSX.Element {
 // positioning props (x/y/text/style); the OncoKB lookup comes in as a prop.
 // Gene tick label style. The font family is set explicitly so the rendered
 // labels match the font the left padding is measured with.
+// One tick of the hand-drawn bottom value axis (VictoryChart allows only one
+// independent VictoryAxis, which is drawn along the top): a tick mark below
+// the axis line and the formatted value under it.
+const BottomValueTick: React.FunctionComponent<any> = ({
+    x,
+    y,
+    datum,
+    ticks,
+}) => (
+    <g>
+        <line x1={x} y1={y} x2={x} y2={y + 4} stroke="black" />
+        <text
+            x={x}
+            y={y + 16}
+            textAnchor="middle"
+            style={{
+                fontFamily: axisTickLabelStyles.fontFamily,
+                fontSize: axisTickLabelStyles.fontSize,
+                fill: axisTickLabelStyles.fill,
+            }}
+        >
+            {formatValueTick(datum.x, undefined, ticks)}
+        </text>
+    </g>
+);
+
 const GENE_LABEL_STYLE = {
     fontFamily: axisTickLabelStyles.fontFamily,
     fontSize: 12,
@@ -295,10 +398,9 @@ const GeneTickLabel: React.FunctionComponent<any> = props => {
     const curated =
         oncokbGeneBySymbol && oncokbGeneBySymbol[symbol.toUpperCase()];
     const label = <VictoryLabel {...labelProps} />;
-    if (!curated || (!curated.summary && !curated.background)) {
-        return label;
-    }
-    return (
+    return !curated || (!curated.summary && !curated.background) ? (
+        label
+    ) : (
         <DefaultTooltip
             placement="top"
             mouseEnterDelay={0.2}
@@ -341,14 +443,6 @@ function formatExpressionValue(v: number): string {
     if (abs >= 10) return v.toFixed(1);
     if (abs > 0 && abs < 0.005) return v.toExponential(2);
     return v.toFixed(2);
-}
-
-// Compact text for a numeric range from a DataFilterValue ({start,end}).
-function formatRange(start?: number, end?: number): string {
-    const lo =
-        start !== undefined && !isNaN(start as number) ? String(start) : '−∞';
-    const hi = end !== undefined && !isNaN(end as number) ? String(end) : '+∞';
-    return `${lo}–${hi}`;
 }
 
 // Deterministic [0,1) hash so jitter is stable across renders.
@@ -397,8 +491,8 @@ const HighlightSampleMarker: React.FunctionComponent<any> = props => {
         lines.push(
             <div key="z">
                 z = {sign}
-                {Math.abs(datum.zScore).toFixed(2)} ({pct}th percentile in
-                cohort)
+                {Math.abs(datum.zScore).toFixed(2)} ({pct}th percentile in{' '}
+                {datum.cohortLabel || 'cohort'})
             </div>
         );
     }
@@ -1036,18 +1130,6 @@ export default class MrnaTabContent extends React.Component<
         return this.selectedChartGenes.length > MAX_PLOT_GENES;
     }
 
-    @observable isCohortModalOpen: boolean = false;
-
-    @action.bound
-    openCohortModal() {
-        this.isCohortModalOpen = true;
-    }
-
-    @action.bound
-    closeCohortModal() {
-        this.isCohortModalOpen = false;
-    }
-
     // Samples to highlight: in patient mode, all of the patient's samples;
     // in sample mode, only the focused sample.
     @computed get highlightedSampleIds(): Set<string> {
@@ -1085,54 +1167,9 @@ export default class MrnaTabContent extends React.Component<
         this.plotsStore.setMrnaTabSelections([...current, ...toAdd]);
     }
 
-    // Explicit, controlled open/close state for the "Add genes to plot"
-    // popover (rc-tooltip normally tracks this itself, uncontrolled). Adding
-    // a custom gene list re-renders this part of the tree (the table can
-    // switch between its empty state and its populated state in the same
-    // click), which can remount the underlying rc-tooltip Trigger and drop
-    // its own internal visibility state — closing the popover right when we
-    // most want it to stay open to show a warning. Lifting the open/closed
-    // flag up here means a remount just picks the same value back up.
-    @observable private geneMenuOpen: boolean = false;
-
-    @action.bound
-    private onGeneMenuVisibleChange(visible: boolean) {
-        this.geneMenuOpen = visible;
-        if (visible) {
-            // Snapshot whatever was remembered from the last time this
-            // closed (or submitted). This must stay frozen for the rest of
-            // this session (see geneSelectionInitialQuery/Option) —
-            // GenesSelection's own Submit button disables itself once the
-            // current text settles into matching its `selectedOption` prop
-            // (its way of detecting "nothing to submit"), so restored content
-            // is instead fed in via the separate `initialGeneQuery`/
-            // `initialSelectedOption` props, which that check ignores.
-            //
-            // Nothing remembered yet (the popover has never been opened this
-            // page load) — seed the box with whatever's already on the
-            // table/plot instead of showing it empty. This matters now that
-            // the selection itself can come pre-populated from localStorage
-            // (see plotsStore.mrnaTabSelections): otherwise the very first
-            // open would look empty even though the table has rows.
-            if (this.geneSelectionRememberedQuery === undefined) {
-                const currentGenes = this.plotsStore.effectiveGeneSymbols;
-                this.geneSelectionInitialQuery =
-                    currentGenes.length > 0
-                        ? currentGenes.join('\n')
-                        : undefined;
-                this.geneSelectionInitialOption = undefined;
-            } else {
-                this.geneSelectionInitialQuery = this.geneSelectionRememberedQuery;
-                this.geneSelectionInitialOption = this.geneSelectionRememberedOption;
-            }
-        }
-    }
-
     // --- Gene-group "labels" ------------------------------------------------
-    // Replaces the old Gene Sets dropdown: each gene group is surfaced as a
-    // small chip in the table's Labels column, and a header filter narrows the
-    // table to chosen labels. Clicking a chip toggles that group's genes on the
-    // chart; clicking a gene row toggles that single gene.
+    // Each gene group a gene belongs to is shown as a small chip in the
+    // expression table's Labels column.
 
     // gene symbol (UPPER) -> ids of the groups that contain it, in chip order
     // (static presets first, then patient-derived dynamic groups). Membership
@@ -1153,7 +1190,7 @@ export default class MrnaTabContent extends React.Component<
         return out;
     }
 
-    // Clicking a gene row toggles that single gene's symbol token on the chart.
+    // Adds or removes a single gene's symbol token on the chart.
     @action.bound
     toggleGeneOnChart(symbol: string) {
         const current = this.plotsStore.mrnaTabSelections;
@@ -1227,100 +1264,170 @@ export default class MrnaTabContent extends React.Component<
         this.outlierDialogOpen = false;
     }
 
-    // Per-gene cohort stats (median + MAD) computed on log-transformed values
-    // when the log toggle is on, so the z-score lives on the same axis the
-    // user is looking at. Keyed by entrezGeneId.
-    @computed get geneCohortStats(): {
+    // The reference cohorts plotted for each gene, in display order.
+    @computed get referenceCohorts(): ReferenceCohort[] {
+        return this.plotsStore.referenceCohorts;
+    }
+
+    private cohortColors(mode: ReferenceCohortMode): ICohortColors {
+        return this.referenceCohorts.length > 1
+            ? COHORT_COLORS[mode]
+            : NEUTRAL_COHORT_COLORS;
+    }
+
+    // Category-axis span of one gene: one unit per cohort box, plus the gap
+    // separating it from the next gene when several cohorts are shown.
+    @computed get cohortGroupStride(): number {
+        const k = Math.max(this.referenceCohorts.length, 1);
+        return k > 1 ? k + COHORT_GROUP_GAP : k;
+    }
+
+    // Category coordinate of a gene's box for one cohort. Cohorts read in
+    // display order: top to bottom in the default layout (where Victory's
+    // vertical category axis increases upward), left to right when swapped.
+    private categoryCoord(geneIndex: number, cohortIndex: number): number {
+        const k = Math.max(this.referenceCohorts.length, 1);
+        const within = this.plotsStore.swapAxes
+            ? cohortIndex + 1
+            : k - cohortIndex;
+        return geneIndex * this.cohortGroupStride + within;
+    }
+
+    // Category coordinate of the middle of a gene's cohort group, where its
+    // label goes.
+    private geneCategoryCenter(geneIndex: number): number {
+        const k = Math.max(this.referenceCohorts.length, 1);
+        return geneIndex * this.cohortGroupStride + (k + 1) / 2;
+    }
+
+    // Category coordinate of the outermost box of the plotted genes.
+    @computed get categoryExtent(): number {
+        const k = Math.max(this.referenceCohorts.length, 1);
+        return (this.plotGenes.length - 1) * this.cohortGroupStride + k;
+    }
+
+    // Expression values per gene and reference cohort. The data is fetched
+    // once for all cohorts' samples; a sample in several (nested) cohorts
+    // appears in each of them.
+    @computed get expressionByGeneAndCohort(): {
         [entrezGeneId: number]: {
-            median: number;
-            mad: number;
-            sortedTransformed: number[];
-            sortedRaw: number[];
+            [mode: string]: NumericGeneMolecularData[];
         };
     } {
-        const result: {
-            [entrezGeneId: number]: {
-                median: number;
-                mad: number;
-                sortedTransformed: number[];
-                sortedRaw: number[];
-            };
-        } = {};
-        const transform = (v: number) =>
-            this.useLog ? Math.log10(Math.max(v, this.logFloor)) : v;
         const byEntrez = _.groupBy(
             this.plotsStore.mrnaExpressionDataForGenes.result,
             d => d.entrezGeneId
         );
+        const out: {
+            [entrezGeneId: number]: {
+                [mode: string]: NumericGeneMolecularData[];
+            };
+        } = {};
         Object.keys(byEntrez).forEach(k => {
             const entrezId = Number(k);
-            const transformed = byEntrez[entrezId]
-                .map(d => transform(d.value))
-                .filter(Number.isFinite)
-                .sort((a, b) => a - b);
-            const raw = byEntrez[entrezId]
-                .map(d => d.value)
-                .filter(Number.isFinite)
-                .sort((a, b) => a - b);
-            if (transformed.length === 0) {
-                result[entrezId] = {
-                    median: 0,
-                    mad: 0,
-                    sortedTransformed: [],
-                    sortedRaw: [],
+            out[entrezId] = {};
+            this.referenceCohorts.forEach(cohort => {
+                out[entrezId][cohort.mode] = byEntrez[entrezId].filter(d =>
+                    cohort.sampleIds.has(d.sampleId)
+                );
+            });
+        });
+        return out;
+    }
+
+    private cohortData(
+        entrezGeneId: number,
+        mode: ReferenceCohortMode
+    ): NumericGeneMolecularData[] {
+        const byCohort = this.expressionByGeneAndCohort[entrezGeneId];
+        return (byCohort && byCohort[mode]) || [];
+    }
+
+    // Per-gene, per-cohort stats (median + MAD) computed on log-transformed
+    // values when the log toggle is on, so the z-score lives on the same axis
+    // the user is looking at. Keyed by entrezGeneId, then cohort mode.
+    @computed get geneCohortStats(): {
+        [entrezGeneId: number]: { [mode: string]: ICohortStats };
+    } {
+        const result: {
+            [entrezGeneId: number]: { [mode: string]: ICohortStats };
+        } = {};
+        const transform = (v: number) =>
+            this.useLog ? Math.log10(Math.max(v, this.logFloor)) : v;
+        Object.keys(this.expressionByGeneAndCohort).forEach(k => {
+            const entrezId = Number(k);
+            result[entrezId] = {};
+            this.referenceCohorts.forEach(cohort => {
+                const data = this.cohortData(entrezId, cohort.mode);
+                const transformed = data
+                    .map(d => transform(d.value))
+                    .filter(Number.isFinite)
+                    .sort((a, b) => a - b);
+                const raw = data
+                    .map(d => d.value)
+                    .filter(Number.isFinite)
+                    .sort((a, b) => a - b);
+                if (transformed.length === 0) {
+                    result[entrezId][cohort.mode] = {
+                        median: 0,
+                        mad: 0,
+                        sortedTransformed: [],
+                        sortedRaw: [],
+                    };
+                    return;
+                }
+                const median = quantileSorted(transformed, 0.5);
+                result[entrezId][cohort.mode] = {
+                    median,
+                    mad: madOf(transformed, median),
+                    sortedTransformed: transformed,
+                    sortedRaw: raw,
                 };
-                return;
-            }
-            const median = quantileSorted(transformed, 0.5);
-            const mad = madOf(transformed, median);
-            result[entrezId] = {
-                median,
-                mad,
-                sortedTransformed: transformed,
-                sortedRaw: raw,
-            };
+            });
         });
         return result;
     }
 
-    // For each (entrezGeneId, patient sampleId), the patient's expression
-    // value, its robust z, and its cohort percentile (fraction ≤). Empty if
-    // the sample wasn't profiled for that gene.
+    // For each (entrezGeneId, cohort mode, patient sampleId), the patient's
+    // expression value, its robust z, and its percentile (fraction ≤) within
+    // that cohort. Empty if the sample wasn't profiled for that gene.
     @computed get patientSampleScores(): {
         [entrezGeneId: number]: {
-            [sampleId: string]: {
-                value: number;
-                z: number;
-                percentile: number;
-            };
+            [mode: string]: { [sampleId: string]: IPatientSampleScore };
         };
     } {
         const out: {
             [entrezGeneId: number]: {
-                [sampleId: string]: {
-                    value: number;
-                    z: number;
-                    percentile: number;
-                };
+                [mode: string]: { [sampleId: string]: IPatientSampleScore };
             };
         } = {};
         const transform = (v: number) =>
             this.useLog ? Math.log10(Math.max(v, this.logFloor)) : v;
-        this.plotsStore.mrnaExpressionDataForGenes.result.forEach(d => {
-            if (!this.highlightedSampleIds.has(d.sampleId)) return;
-            if (!Number.isFinite(d.value)) return;
-            const stats = this.geneCohortStats[d.entrezGeneId];
-            if (!stats || stats.sortedTransformed.length < 5) return;
-            const tv = transform(d.value);
-            const z = robustZ(tv, stats.median, stats.mad);
-            // Rank on raw values: the log transform preserves order, but the
-            // log floor clamps low values together and would create ties.
-            const percentile = percentileOf(d.value, stats.sortedRaw);
-            (out[d.entrezGeneId] = out[d.entrezGeneId] || {})[d.sampleId] = {
-                value: d.value,
-                z,
-                percentile,
-            };
+        Object.keys(this.expressionByGeneAndCohort).forEach(k => {
+            const entrezId = Number(k);
+            this.referenceCohorts.forEach(cohort => {
+                const stats =
+                    this.geneCohortStats[entrezId] &&
+                    this.geneCohortStats[entrezId][cohort.mode];
+                if (!stats || stats.sortedTransformed.length < 5) return;
+                this.cohortData(entrezId, cohort.mode).forEach(d => {
+                    if (!this.highlightedSampleIds.has(d.sampleId)) return;
+                    if (!Number.isFinite(d.value)) return;
+                    const z = robustZ(
+                        transform(d.value),
+                        stats.median,
+                        stats.mad
+                    );
+                    // Rank on raw values: the log transform preserves order,
+                    // but the log floor clamps low values together and would
+                    // create ties.
+                    const percentile = percentileOf(d.value, stats.sortedRaw);
+                    const byCohort = (out[entrezId] = out[entrezId] || {});
+                    (byCohort[cohort.mode] = byCohort[cohort.mode] || {})[
+                        d.sampleId
+                    ] = { value: d.value, z, percentile };
+                });
+            });
         });
         return out;
     }
@@ -1349,8 +1456,7 @@ export default class MrnaTabContent extends React.Component<
     // One row per gene currently added to the plot, each carrying the gene
     // symbol and a per-sample expression value when loaded. The table only
     // ever contains genes the user has actually selected (see
-    // plotsStore.effectiveGeneSymbols / mrnaTabGenes) — it starts empty and
-    // grows as genes are added via the gene-sets popover or custom paste box.
+    // plotsStore.effectiveGeneSymbols / mrnaTabGenes).
     @computed get expressionTableRows(): ExpressionTableRow[] {
         const sampleIds = new Set(this.expressionTableSampleIds);
         const byGene: {
@@ -1483,7 +1589,7 @@ export default class MrnaTabContent extends React.Component<
             download: d => d.symbol,
         };
         // Labels column: GitHub-style chips for the gene groups this gene
-        // belongs to. Each chip is clickable (toggles that group on the chart).
+        // belongs to.
         const labelsCol: Column<ExpressionTableRow> = {
             name: 'Labels',
             width: EXPR_LABELS_COL_W,
@@ -1674,39 +1780,43 @@ export default class MrnaTabContent extends React.Component<
     }
 
     @computed get boxData(): IBoxDatum[] {
-        const byEntrez = _.groupBy(
-            this.plotsStore.mrnaExpressionDataForGenes.result,
-            d => d.entrezGeneId
-        );
-        return this.plotGenes.map((gene, rowIndex) => {
-            const sorted = _.sortBy(
-                (byEntrez[gene.entrezGeneId] || [])
-                    .map(d => d.value)
-                    .filter(v => !isNaN(v))
-            );
-            const q1 = quantileSorted(sorted, 0.25);
-            const median = quantileSorted(sorted, 0.5);
-            const q3 = quantileSorted(sorted, 0.75);
-            // Tukey whiskers: extend to the most extreme value within 1.5*IQR;
-            // anything beyond stays as an outlier scatter point.
-            const iqr = q3 - q1;
-            const lowFence = q1 - 1.5 * iqr;
-            const highFence = q3 + 1.5 * iqr;
-            // Whiskers extend to the most extreme in-fence value on each side;
-            // the fallback is the corresponding extreme of the data.
-            const whiskerLow = sorted.find(v => v >= lowFence) ?? sorted[0];
-            const whiskerHigh =
-                [...sorted].reverse().find(v => v <= highFence) ??
-                sorted[sorted.length - 1];
-            return {
-                x: rowIndex + 1,
-                min: this.clamp(whiskerLow),
-                q1: this.clamp(q1),
-                median: this.clamp(median),
-                q3: this.clamp(q3),
-                max: this.clamp(whiskerHigh),
-            };
+        const boxes: IBoxDatum[] = [];
+        this.plotGenes.forEach((gene, geneIndex) => {
+            this.referenceCohorts.forEach((cohort, cohortIndex) => {
+                const sorted = _.sortBy(
+                    this.cohortData(gene.entrezGeneId, cohort.mode)
+                        .map(d => d.value)
+                        .filter(v => !isNaN(v))
+                );
+                if (sorted.length === 0) {
+                    return;
+                }
+                const q1 = quantileSorted(sorted, 0.25);
+                const median = quantileSorted(sorted, 0.5);
+                const q3 = quantileSorted(sorted, 0.75);
+                // Tukey whiskers: extend to the most extreme value within
+                // 1.5*IQR; anything beyond stays as an outlier scatter point.
+                const iqr = q3 - q1;
+                const lowFence = q1 - 1.5 * iqr;
+                const highFence = q3 + 1.5 * iqr;
+                // Whiskers extend to the most extreme in-fence value on each
+                // side; the fallback is the corresponding extreme of the data.
+                const whiskerLow = sorted.find(v => v >= lowFence) ?? sorted[0];
+                const whiskerHigh =
+                    [...sorted].reverse().find(v => v <= highFence) ??
+                    sorted[sorted.length - 1];
+                boxes.push({
+                    x: this.categoryCoord(geneIndex, cohortIndex),
+                    stroke: this.cohortColors(cohort.mode).box,
+                    min: this.clamp(whiskerLow),
+                    q1: this.clamp(q1),
+                    median: this.clamp(median),
+                    q3: this.clamp(q3),
+                    max: this.clamp(whiskerHigh),
+                });
+            });
         });
+        return boxes;
     }
 
     @computed get cohortPoints(): IPoint[] {
@@ -1718,67 +1828,100 @@ export default class MrnaTabContent extends React.Component<
     }
 
     private pointsFor(highlighted: boolean): IPoint[] {
-        const byEntrez = _.groupBy(
-            this.plotsStore.mrnaExpressionDataForGenes.result,
-            d => d.entrezGeneId
-        );
         const points: IPoint[] = [];
         const swap = this.plotsStore.swapAxes;
-        this.plotGenes.forEach((gene, rowIndex) => {
-            (byEntrez[gene.entrezGeneId] || []).forEach(d => {
-                const isHighlighted = this.highlightedSampleIds.has(d.sampleId);
-                if (isHighlighted !== highlighted) {
-                    return;
-                }
-                const offset = highlighted
-                    ? 0
-                    : (hash01(d.sampleId + ':' + d.entrezGeneId) - 0.5) *
-                      2 *
-                      BOX_BAND;
-                const valueCoord = this.clamp(d.value);
-                const categoryCoord = rowIndex + 1 + offset;
-                const sampleScore =
-                    highlighted &&
+        this.plotGenes.forEach((gene, geneIndex) => {
+            this.referenceCohorts.forEach((cohort, cohortIndex) => {
+                const row = this.categoryCoord(geneIndex, cohortIndex);
+                const scores =
                     this.patientSampleScores[gene.entrezGeneId] &&
-                    this.patientSampleScores[gene.entrezGeneId][d.sampleId];
-                // Only highlighted points get a tooltip, so only they need the
-                // sample's alterations in this gene.
-                const alterations = highlighted
-                    ? this.plotsStore.geneAlterationsForSample(
-                          d.sampleId,
-                          gene.entrezGeneId
-                      )
-                    : undefined;
-                // In the default orientation, value is on x and the gene
-                // category on y; swapped flips them.
-                points.push({
-                    sampleId: d.sampleId,
-                    x: swap ? categoryCoord : valueCoord,
-                    y: swap ? valueCoord : categoryCoord,
-                    rawValue: d.value,
-                    geneSymbol: gene.symbol,
-                    entrezGeneId: gene.entrezGeneId,
-                    zScore: sampleScore ? sampleScore.z : undefined,
-                    percentile: sampleScore
-                        ? sampleScore.percentile
-                        : undefined,
-                    mutations: alterations && alterations.mutations,
-                    copyNumberAlterations:
-                        alterations && alterations.copyNumberAlterations,
-                    structuralVariants:
-                        alterations && alterations.structuralVariants,
+                    this.patientSampleScores[gene.entrezGeneId][cohort.mode];
+                this.cohortData(gene.entrezGeneId, cohort.mode).forEach(d => {
+                    const isHighlighted = this.highlightedSampleIds.has(
+                        d.sampleId
+                    );
+                    if (isHighlighted !== highlighted) {
+                        return;
+                    }
+                    const offset = highlighted
+                        ? 0
+                        : (hash01(d.sampleId + ':' + d.entrezGeneId) - 0.5) *
+                          2 *
+                          BOX_BAND;
+                    const valueCoord = this.clamp(d.value);
+                    const categoryCoord = row + offset;
+                    const sampleScore =
+                        highlighted && scores && scores[d.sampleId];
+                    // Only highlighted points get a tooltip, so only they need
+                    // the sample's alterations in this gene.
+                    const alterations = highlighted
+                        ? this.plotsStore.geneAlterationsForSample(
+                              d.sampleId,
+                              gene.entrezGeneId
+                          )
+                        : undefined;
+                    // In the default orientation, value is on x and the gene
+                    // category on y; swapped flips them.
+                    points.push({
+                        sampleId: d.sampleId,
+                        x: swap ? categoryCoord : valueCoord,
+                        y: swap ? valueCoord : categoryCoord,
+                        rawValue: d.value,
+                        geneSymbol: gene.symbol,
+                        entrezGeneId: gene.entrezGeneId,
+                        cohortMode: cohort.mode,
+                        cohortLabel: cohort.label,
+                        zScore: sampleScore ? sampleScore.z : undefined,
+                        percentile: sampleScore
+                            ? sampleScore.percentile
+                            : undefined,
+                        mutations: alterations && alterations.mutations,
+                        copyNumberAlterations:
+                            alterations && alterations.copyNumberAlterations,
+                        structuralVariants:
+                            alterations && alterations.structuralVariants,
+                    });
                 });
             });
         });
         return points;
     }
 
-    // Box drawn manually as line segments in (x=value, y=geneRow) space so it
+    // The gene axis line as one segment per gene, spanning that gene's
+    // cohort boxes, so the axis breaks between genes. Drawn in data
+    // coordinates at the low end of the value domain, which is where the
+    // gene axis sits (left edge, or bottom when swapped).
+    @computed get geneAxisSegments(): JSX.Element[] {
+        const swap = this.plotsStore.swapAxes;
+        const k = Math.max(this.referenceCohorts.length, 1);
+        const valueCoord = this.valueDomain[0];
+        const xy = (categoryCoord: number) =>
+            swap
+                ? { x: categoryCoord, y: valueCoord }
+                : { x: valueCoord, y: categoryCoord };
+        return this.plotGenes.map((gene, geneIndex) => {
+            const start = geneIndex * this.cohortGroupStride + 0.5;
+            const end = start + k;
+            return (
+                <VictoryLine
+                    key={`geneAxis${gene.entrezGeneId}`}
+                    data={[xy(start), xy(end)]}
+                    style={{
+                        data: {
+                            stroke: GENE_AXIS_COLOR,
+                            strokeWidth: 1,
+                        },
+                    }}
+                />
+            );
+        });
+    }
+
+    // Box drawn manually as line segments in (x=value, y=category) space so it
     // stays consistent with the scatter; VictoryBoxPlot's horizontal mode
     // mis-scales its category against the log value axis.
     @computed get boxLines(): JSX.Element[] {
         const h = 0.2268;
-        const stroke = '#333333';
         const els: JSX.Element[] = [];
         const swap = this.plotsStore.swapAxes;
         // Each box has a (value, category) coordinate. In the default layout
@@ -1789,6 +1932,7 @@ export default class MrnaTabContent extends React.Component<
                 : { x: valueCoord, y: categoryCoord };
         this.boxData.forEach(box => {
             const row = box.x;
+            const stroke = box.stroke;
             const seg = (key: string, a: IPoint, b: IPoint, width: number) =>
                 els.push(
                     <VictoryLine
@@ -1815,12 +1959,12 @@ export default class MrnaTabContent extends React.Component<
         return els;
     }
 
-    // Per-gene violin shapes: a kernel-density estimate of the cohort's
-    // (log/linear-transformed) expression, drawn as a mirrored, filled outline
-    // centered on each gene's row. Each violin is normalized to the same max
-    // half-width so genes are visually comparable. Computed in the same
-    // (value, category) space as boxLines so it honors the log scale and the
-    // swap-axes toggle.
+    // Per-gene, per-cohort violin shapes: a kernel-density estimate of the
+    // cohort's (log/linear-transformed) expression, drawn as a mirrored,
+    // filled outline centered on the box's row. Each violin is normalized to
+    // the same max half-width so genes and cohorts are visually comparable.
+    // Computed in the same (value, category) space as boxLines so it honors
+    // the log scale and the swap-axes toggle.
     @computed get violinShapes(): JSX.Element[] {
         const swap = this.plotsStore.swapAxes;
         const VIOLIN_HALF = 0.42; // max half-width of a violin, in category units
@@ -1837,91 +1981,102 @@ export default class MrnaTabContent extends React.Component<
             transform(this.valueDomain[1]),
         ];
         const els: JSX.Element[] = [];
-        this.plotGenes.forEach((gene, i) => {
-            const row = i + 1;
-            const stats = this.geneCohortStats[gene.entrezGeneId];
-            const all = stats && stats.sortedTransformed;
-            if (!all || all.length < 5) {
-                return;
-            }
-            // Subsample very large cohorts — the density estimate is stable on
-            // a sample and this keeps the per-render cost bounded.
-            const vals =
-                all.length > 1500
-                    ? all.filter(
-                          (_v, idx) => idx % Math.ceil(all.length / 1500) === 0
-                      )
-                    : all;
-            const n = vals.length;
-            // Silverman's rule-of-thumb bandwidth (robust to outliers via IQR).
-            const spread = Math.min(
-                stdDev(vals) || Infinity,
-                (quantileSorted(vals, 0.75) - quantileSorted(vals, 0.25)) /
-                    1.34 || Infinity
-            );
-            const h =
-                !isFinite(spread) || spread === 0
-                    ? (vals[n - 1] - vals[0]) / 10 || 1
-                    : 0.9 * spread * Math.pow(n, -1 / 5);
-            if (!(h > 0)) {
-                return;
-            }
-            const lo = Math.max(vals[0] - 3 * h, tLo);
-            const hi = Math.min(vals[n - 1] + 3 * h, tHi);
-            if (!(hi > lo)) {
-                return;
-            }
-            const grid: number[] = [];
-            for (let k = 0; k < GRID; k++) {
-                grid.push(lo + ((hi - lo) * k) / (GRID - 1));
-            }
-            const dens = gaussianKde(vals, grid, h);
-            const maxD = Math.max(...dens) || 1;
-            const half = dens.map(d => (d / maxD) * VIOLIN_HALF);
-            const style = {
-                data: {
-                    fill: '#bdbdbd',
-                    fillOpacity: 0.5,
-                    stroke: '#8a8a8a',
-                    strokeWidth: 0.75,
-                },
-            };
-            if (!swap) {
-                // Default orientation: value on x. VictoryArea fills between the
-                // upper (y) and lower (y0) density curves around the gene's row
-                // — a smooth, properly filled horizontal violin.
-                const data = grid.map((t, k) => ({
-                    x: invTransform(t),
-                    y: row + half[k],
-                    y0: row - half[k],
-                }));
-                els.push(
-                    <VictoryArea
-                        key={`violin${row}`}
-                        data={data}
-                        interpolation="natural"
-                        style={style}
-                    />
-                );
-            } else {
-                // Swapped: value on y. VictoryArea can't fill along y, so trace
-                // the mirrored outline as a single filled SVG path (ViolinShape
-                // keeps the point order; VictoryLine would reorder by x).
-                const pts: IPoint[] = [];
-                grid.forEach((t, k) => {
-                    pts.push(xy(invTransform(t), row + half[k]));
-                });
-                for (let k = grid.length - 1; k >= 0; k--) {
-                    pts.push(xy(invTransform(grid[k]), row - half[k]));
+        this.plotGenes.forEach((gene, geneIndex) => {
+            this.referenceCohorts.forEach((cohort, cohortIndex) => {
+                const row = this.categoryCoord(geneIndex, cohortIndex);
+                const stats =
+                    this.geneCohortStats[gene.entrezGeneId] &&
+                    this.geneCohortStats[gene.entrezGeneId][cohort.mode];
+                const all = stats && stats.sortedTransformed;
+                if (!all || all.length < 5) {
+                    return;
                 }
-                els.push(
-                    <ViolinShape
-                        key={`violin${row}`}
-                        points={pts}
-                        style={style.data}
-                    />
+                // Subsample very large cohorts — the density estimate is
+                // stable on a sample and this keeps the per-render cost
+                // bounded.
+                const vals =
+                    all.length > 1500
+                        ? all.filter(
+                              (_v, idx) =>
+                                  idx % Math.ceil(all.length / 1500) === 0
+                          )
+                        : all;
+                const n = vals.length;
+                // Silverman's rule-of-thumb bandwidth (robust to outliers via
+                // IQR).
+                const spread = Math.min(
+                    stdDev(vals) || Infinity,
+                    (quantileSorted(vals, 0.75) - quantileSorted(vals, 0.25)) /
+                        1.34 || Infinity
                 );
-            }
+                const h =
+                    !isFinite(spread) || spread === 0
+                        ? (vals[n - 1] - vals[0]) / 10 || 1
+                        : 0.9 * spread * Math.pow(n, -1 / 5);
+                if (!(h > 0)) {
+                    return;
+                }
+                const lo = Math.max(vals[0] - 3 * h, tLo);
+                const hi = Math.min(vals[n - 1] + 3 * h, tHi);
+                if (!(hi > lo)) {
+                    return;
+                }
+                const grid: number[] = [];
+                for (let k = 0; k < GRID; k++) {
+                    grid.push(lo + ((hi - lo) * k) / (GRID - 1));
+                }
+                const dens = gaussianKde(vals, grid, h);
+                const maxD = Math.max(...dens) || 1;
+                const half = dens.map(d => (d / maxD) * VIOLIN_HALF);
+                const colors = this.cohortColors(cohort.mode);
+                const style = {
+                    data: {
+                        fill: colors.violinFill,
+                        fillOpacity: 0.5,
+                        stroke: colors.violinStroke,
+                        strokeWidth: 0.75,
+                    },
+                };
+                const key = `violin${row}`;
+                if (!swap) {
+                    // Default orientation: value on x. VictoryArea fills
+                    // between the upper (y) and lower (y0) density curves
+                    // around the box's row — a smooth, properly filled
+                    // horizontal violin.
+                    const data = grid.map((t, k) => ({
+                        x: invTransform(t),
+                        y: row + half[k],
+                        y0: row - half[k],
+                    }));
+                    els.push(
+                        <VictoryArea
+                            key={key}
+                            data={data}
+                            interpolation="natural"
+                            style={style}
+                        />
+                    );
+                } else {
+                    // Swapped: value on y. VictoryArea can't fill along y, so
+                    // trace the mirrored outline as a single filled SVG path
+                    // (ViolinShape keeps the point order; VictoryLine would
+                    // reorder by x).
+                    const pts: IPoint[] = [];
+                    grid.forEach((t, k) => {
+                        pts.push(xy(invTransform(t), row + half[k]));
+                    });
+                    for (let k = grid.length - 1; k >= 0; k--) {
+                        pts.push(xy(invTransform(grid[k]), row - half[k]));
+                    }
+                    els.push(
+                        <ViolinShape
+                            key={key}
+                            points={pts}
+                            style={style.data}
+                        />
+                    );
+                }
+            });
         });
         return els;
     }
@@ -1945,6 +2100,30 @@ export default class MrnaTabContent extends React.Component<
     // Value-axis ticks, kept deliberately sparse so the bottom axis labels
     // don't crowd (Victory's auto-ticks, and a naive 1-2-5-per-decade rule,
     // are too dense for this chart's width).
+    // The value axis along the bottom edge of the plot (non-swapped layout),
+    // with the same ticks as the top one. Drawn as chart data because
+    // VictoryChart takes a single independent VictoryAxis. Category 0 is the
+    // plot's bottom edge (the category domain is only padded at the top).
+    @computed get bottomValueAxis(): JSX.Element[] {
+        const [lo, hi] = this.valueDomain;
+        const ticks = this.valueTicks || [];
+        return [
+            <VictoryLine
+                key="bottomValueAxisLine"
+                data={[
+                    { x: lo, y: 0 },
+                    { x: hi, y: 0 },
+                ]}
+                style={{ data: { stroke: 'black', strokeWidth: 1 } }}
+            />,
+            <VictoryScatter
+                key="bottomValueAxisTicks"
+                data={ticks.map(t => ({ x: t, y: 0 }))}
+                dataComponent={<BottomValueTick ticks={ticks} />}
+            />,
+        ];
+    }
+
     @computed get valueTicks(): number[] | undefined {
         const [lo, hi] = this.valueDomain;
         if (this.useLog) {
@@ -1978,34 +2157,18 @@ export default class MrnaTabContent extends React.Component<
         return study ? study.name : store.studyId;
     }
 
-    // Human-readable name of the active reference cohort, used in the title
-    // and export filename. When the user has filters selected, we list the
-    // chosen values/ranges/genes; otherwise we show the study name.
+    // Human-readable name of the reference cohorts, used in the export
+    // filename: the study name for "All samples" alone, otherwise the cohort
+    // labels (e.g. "Breast Cancer, All samples").
     @computed get cohortName(): string {
-        const filters = this.plotsStore.selectedClinicalFilters;
-        const labels: string[] = [];
-        Object.keys(filters).forEach(k => {
-            filters[k].forEach(v => {
-                if (v.value !== undefined && v.value !== '') {
-                    labels.push(v.value);
-                } else {
-                    labels.push(`${formatRange(v.start, v.end)}`);
-                }
-            });
-        });
-        this.plotsStore.selectedMutatedGenes.forEach(g =>
-            labels.push(`mutated ${g.hugoGeneSymbol}`)
-        );
-        this.plotsStore.selectedCNAGenes.forEach(g =>
-            labels.push(`CNA ${g.hugoGeneSymbol}`)
-        );
-        this.plotsStore.selectedSVGenes.forEach(g =>
-            labels.push(`SV ${g.hugoGeneSymbol}`)
-        );
-        if (labels.length === 0) {
+        const cohorts = this.referenceCohorts;
+        if (
+            cohorts.length === 0 ||
+            (cohorts.length === 1 && cohorts[0].mode === 'all')
+        ) {
             return this.studyName;
         }
-        return _.uniq(labels).join(' or ');
+        return cohorts.map(c => c.label).join(', ');
     }
 
     // SVG/PDF download filename. The cohort name is a display string (study
@@ -2019,8 +2182,18 @@ export default class MrnaTabContent extends React.Component<
         return `mrna_expression_${slug || this.props.store.studyId}`;
     }
 
+    // Width of the left column: room for the dropdowns, or for the expression
+    // table's fixed-width columns when the patient has several samples.
+    @computed get controlsColumnWidth(): number {
+        const tableWidth =
+            EXPR_ADD_COL_W +
+            EXPR_GENE_COL_W +
+            EXPR_LABELS_COL_W +
+            this.expressionTableSampleIds.length * EXPR_SAMPLE_COL_W;
+        return Math.max(CONTROLS_COLUMN_MIN_W, tableWidth);
+    }
+
     render() {
-        const { store } = this.props;
         return (
             <div
                 className="mrnaTabContent"
@@ -2032,30 +2205,45 @@ export default class MrnaTabContent extends React.Component<
                     // swapped mode as well).
                 }}
             >
-                {this.renderChartHeader()}
-                {this.isTableDataPending ? (
-                    <div style={{ marginTop: 16 }}>
-                        <LoadingIndicator isLoading={true} size="big" center />
+                <div
+                    style={{
+                        display: 'flex',
+                        gap: 24,
+                        alignItems: 'flex-start',
+                        // Don't set overflowX here: per CSS, a non-visible
+                        // overflow on one axis forces the other to compute to
+                        // 'auto', which would turn this row into a vertical
+                        // clipping box and cut off the chart's bottom axis.
+                        // The chart (ChartContainer) and the table each scroll
+                        // horizontally on their own.
+                    }}
+                >
+                    <div
+                        data-test="mrna-controls-column"
+                        style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            flexShrink: 0,
+                            width: this.controlsColumnWidth,
+                        }}
+                    >
+                        {this.renderChartHeader()}
+                        {this.isTableDataPending ? (
+                            <LoadingIndicator
+                                isLoading={true}
+                                size="big"
+                                center
+                            />
+                        ) : (
+                            <>
+                                {this.renderCohortSummaryBar()}
+                                <Observer>{this.renderGeneListRow}</Observer>
+                                {this.renderExpressionTable()}
+                            </>
+                        )}
                     </div>
-                ) : (
-                    <>
-                        {this.renderCohortSummaryBar()}
-                        <div
-                            style={{
-                                display: 'flex',
-                                gap: 24,
-                                alignItems: 'flex-start',
-                                marginTop: 16,
-                                // Don't set overflowX here: per CSS, a
-                                // non-visible overflow on one axis forces the
-                                // other to compute to 'auto', which would turn
-                                // this row into a vertical clipping box and cut
-                                // off the chart's bottom axis. The chart
-                                // (ChartContainer) and the table each scroll
-                                // horizontally on their own.
-                            }}
-                        >
-                            {this.renderExpressionTable()}
+                    {!this.isTableDataPending &&
+                        this.plotsStore.effectiveGeneSymbols.length > 0 && (
                             <div
                                 style={{
                                     display: 'flex',
@@ -2066,9 +2254,8 @@ export default class MrnaTabContent extends React.Component<
                                 {this.renderPlotGeneCapMessage()}
                                 {this.renderChart()}
                             </div>
-                        </div>
-                    </>
-                )}
+                        )}
+                </div>
                 <CoExpressionDialog
                     isOpen={this.coExpressionDialogOpen}
                     onClose={this.closeCoExpressionDialog}
@@ -2101,12 +2288,6 @@ export default class MrnaTabContent extends React.Component<
                     sampleManager={this.props.sampleManager}
                     multipleSamples={this.highlightedSampleIds.size > 1}
                     onAddGenes={this.addGeneSymbolsToChart}
-                />
-                <ReferenceCohortModal
-                    plotsStore={this.plotsStore}
-                    studyId={store.studyId}
-                    isOpen={this.isCohortModalOpen}
-                    onClose={this.closeCohortModal}
                 />
                 {this.renderSaveGeneSetModal()}
             </div>
@@ -2196,15 +2377,7 @@ export default class MrnaTabContent extends React.Component<
             !!defaultProfile &&
             current.molecularProfileId !== defaultProfile.molecularProfileId;
         return (
-            <div
-                style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    marginBottom: 16,
-                    flexWrap: 'nowrap',
-                }}
-            >
+            <div style={CONTROL_ROW_STYLE}>
                 {!profilePromise.isComplete ? (
                     // Avoid flashing the "no profile" fallback title only to
                     // immediately swap it for the picker once the profile
@@ -2216,18 +2389,6 @@ export default class MrnaTabContent extends React.Component<
                         <strong style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
                             mRNA profile:
                         </strong>
-                        <div style={MRNA_PROFILE_DROPDOWN_WRAPPER_STYLE}>
-                            <MolecularProfileSelector
-                                value={current.molecularProfileId}
-                                molecularProfiles={options}
-                                onChange={(option: { value: string }) =>
-                                    this.plotsStore.setSelectedMrnaExpressionProfileId(
-                                        option.value
-                                    )
-                                }
-                                optionRenderer={this.renderProfileOption}
-                            />
-                        </div>
                         <InfoIcon
                             tooltip={
                                 <span>
@@ -2284,6 +2445,19 @@ export default class MrnaTabContent extends React.Component<
                                 </button>
                             </DefaultTooltip>
                         )}
+                        <div style={CONTROL_LINE_BREAK_STYLE} />
+                        <div style={MRNA_PROFILE_DROPDOWN_WRAPPER_STYLE}>
+                            <MolecularProfileSelector
+                                value={current.molecularProfileId}
+                                molecularProfiles={options}
+                                onChange={(option: { value: string }) =>
+                                    this.plotsStore.setSelectedMrnaExpressionProfileId(
+                                        option.value
+                                    )
+                                }
+                                optionRenderer={this.renderProfileOption}
+                            />
+                        </div>
                     </>
                 ) : (
                     <>
@@ -2304,73 +2478,51 @@ export default class MrnaTabContent extends React.Component<
     }
 
     // Reference-cohort summary bar, styled to match the mRNA profile picker
-    // above it (and the Plots tab's own CohortSelector): a label, a dropdown
-    // ("All samples" / "Same cancer type" / "Same cancer type detailed" —
-    // the latter two only offered when the current patient/sample actually
-    // carries that value), an info icon explaining what this cohort is for,
-    // and the live sample count.
+    // above it: a label, a multi-select of cohorts ("All samples" / "Same
+    // cancer type" / "Same cancer type detailed" — the latter two only
+    // offered when the current patient/sample actually carries that value),
+    // an info icon explaining what the cohorts are for, and each plotted
+    // cohort's sample count.
     private renderCohortSummaryBar() {
-        const cohort = this.plotsStore.effectiveCohortSamples;
-        const sampleCount = cohort.isComplete
-            ? cohort.result!.length.toLocaleString('en-US')
+        const plotsStore = this.plotsStore;
+        const cohortsLoaded = plotsStore.referenceCohortSamples.isComplete;
+        const sampleCounts = cohortsLoaded
+            ? this.referenceCohorts.map(c => c.sampleIds.size)
+            : [];
+        const sampleCountText = cohortsLoaded
+            ? sampleCounts.map(n => n.toLocaleString('en-US')).join(' / ')
             : '…';
-        const mode = this.plotsStore.referenceCohortMode;
-        const cancerTypes = this.plotsStore.currentSampleCancerTypes;
-        const cancerTypesDetailed = this.plotsStore
-            .currentSampleCancerTypesDetailed;
-        const options: { value: ReferenceCohortMode; label: string }[] = [
-            { value: 'all', label: 'All samples' },
-        ];
-        if (cancerTypes.length > 0) {
-            options.push({
-                value: 'cancer-type',
-                label: `Same cancer type (${cancerTypes.join(' or ')})`,
-            });
-        }
-        if (cancerTypesDetailed.length > 0) {
-            options.push({
-                value: 'cancer-type-detailed',
-                label: `Same cancer type detailed (${cancerTypesDetailed.join(
-                    ' or '
-                )})`,
-            });
-        }
+        const optionLabel = (mode: ReferenceCohortMode) => {
+            const label = plotsStore.cohortModeLabel(mode);
+            switch (mode) {
+                case 'cancer-type':
+                    return `Same cancer type (${label})`;
+                case 'cancer-type-detailed':
+                    return `Same cancer type detailed (${label})`;
+                default:
+                    return label;
+            }
+        };
+        const options = plotsStore.availableReferenceCohortModes.map(mode => ({
+            value: mode,
+            label: optionLabel(mode),
+        }));
+        const active = plotsStore.activeReferenceCohortModes;
+        const selectionSummary = active
+            .map(m => plotsStore.cohortModeLabel(m))
+            .join(' + ');
         return (
-            <div
-                style={{
-                    display: 'flex',
-                    // Not whiteSpace: 'nowrap' here (unlike flexWrap) — it's
-                    // inherited by the dropdown's option text below, which
-                    // forced long option labels ("Same cancer type detailed
-                    // (...)") onto one line instead of wrapping. Anything in
-                    // this row that does need to stay on one line sets its
-                    // own whiteSpace instead.
-                    flexWrap: 'nowrap',
-                    alignItems: 'center',
-                    gap: 8,
-                    marginBottom: 16,
-                }}
-            >
+            <div style={CONTROL_ROW_STYLE}>
                 <strong style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
                     Reference cohort:
                 </strong>
-                <div style={DROPDOWN_WRAPPER_STYLE}>
-                    <ReactSelect1
-                        name="reference-cohort-mode"
-                        value={mode}
-                        onChange={(option: { value: ReferenceCohortMode }) =>
-                            this.plotsStore.setReferenceCohortMode(option.value)
-                        }
-                        options={options}
-                        clearable={false}
-                        searchable={false}
-                    />
-                </div>
                 <InfoIcon
                     tooltip={
                         <span>
-                            Set of samples plotted alongside the current
-                            patient's own sample(s) for context.
+                            Sets of samples plotted alongside the current
+                            patient's own sample(s) for context. Select more
+                            than one to compare the patient against each, side
+                            by side.
                         </span>
                     }
                     tooltipPlacement="right"
@@ -2382,8 +2534,42 @@ export default class MrnaTabContent extends React.Component<
                         whiteSpace: 'nowrap',
                     }}
                 >
-                    &bull; {sampleCount} sample{sampleCount === '1' ? '' : 's'}
+                    &bull; {sampleCountText} sample
+                    {sampleCounts.length === 1 && sampleCounts[0] === 1
+                        ? ''
+                        : 's'}
                 </span>
+                <div style={CONTROL_LINE_BREAK_STYLE} />
+                <div
+                    style={DROPDOWN_WRAPPER_STYLE}
+                    data-test="mrna-reference-cohort"
+                >
+                    <CheckedSelect
+                        name="reference-cohort-mode"
+                        placeholder={
+                            <span
+                                title={selectionSummary}
+                                style={{
+                                    display: 'block',
+                                    maxWidth: 330,
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                }}
+                            >
+                                {selectionSummary}
+                            </span>
+                        }
+                        value={active.map(m => ({ value: m }))}
+                        options={options}
+                        onChange={(values: { value: string }[]) =>
+                            plotsStore.setReferenceCohortModes(
+                                values.map(v => v.value as ReferenceCohortMode)
+                            )
+                        }
+                        showControls={false}
+                    />
+                </div>
             </div>
         );
     }
@@ -2411,23 +2597,7 @@ export default class MrnaTabContent extends React.Component<
             );
         }
         if (this.plotsStore.effectiveGeneSymbols.length === 0) {
-            return (
-                <div
-                    style={{
-                        flexShrink: 0,
-                        width: 320,
-                        padding: 16,
-                        border: '1px dashed #ccc',
-                        borderRadius: 4,
-                    }}
-                >
-                    <div style={{ marginBottom: 10, color: '#666' }}>
-                        Select genes to plot using a predefined gene set, or
-                        paste a custom gene list.
-                    </div>
-                    {this.renderGeneSetsButton()}
-                </div>
-            );
+            return null;
         }
         // While the fetch is still in flight, every sample looks like it has
         // no data yet (nothing has arrived to prove otherwise) — wait for it
@@ -2466,14 +2636,9 @@ export default class MrnaTabContent extends React.Component<
                     initialItemsPerPage={EXPR_TABLE_PAGE_SIZE}
                     itemsLabel="gene"
                     itemsLabelPlural="genes"
-                    filterPlaceholder="Search"
-                    filterBoxWidth={100}
-                    // Saves toolbar width for "Add genes" — a single-sample
-                    // patient's table is narrow enough (few/no sample
-                    // columns) that the full toolbar otherwise doesn't fit
-                    // on one line.
+                    showFilter={false}
+                    showColumnVisibility={false}
                     showCopyDownload={false}
-                    customControls={this.renderGeneSetsButton()}
                     // Only offering the one (50-gene) page size means
                     // PaginationControls' own "hide if it all fits on one
                     // page" check (itemsPerPageOptions[0] >= totalItems) is
@@ -2493,140 +2658,121 @@ export default class MrnaTabContent extends React.Component<
         );
     }
 
-    // Options for the "Add genes" popover's GenesSelection dropdown: every
-    // static preset (always available) plus patient-derived dynamic groups
-    // that actually have member genes for this patient (an empty dynamic
-    // group isn't worth offering), plus the user's own saved custom gene
-    // sets (see plotsStore.customGeneSets/addCustomGeneSet).
-    @computed get geneSelectionOptions(): {
-        label: string;
-        genes: string[];
-        deletable?: boolean;
-        abbrev?: string;
-        color?: string;
-        description?: string;
-    }[] {
+    // Lists offered by the gene picker: patient-derived groups that have
+    // member genes for this patient, the curated presets, and the user's
+    // saved lists.
+    @computed get geneListOptions(): IGeneListOption[] {
         const dynamic = this.plotsStore.dynamicGroupSymbols;
-        const staticOptions = MRNA_TAB_PICKER_GENE_GROUPS.map(g => ({
-            label: g.label,
-            genes: g.genes,
-            abbrev: g.abbrev,
-            color: g.color,
-        }));
-        const dynamicOptions = MRNA_TAB_PATIENT_GENE_GROUPS.filter(
+        const patient: IGeneListOption[] = MRNA_TAB_PATIENT_GENE_GROUPS.filter(
             g => (dynamic[g.id] || []).length > 0
         ).map(g => ({
+            id: g.id,
             label: g.label,
             genes: dynamic[g.id],
             abbrev: g.abbrev,
             color: g.color,
+            section: 'patient',
         }));
-        // deletable: true so the popover's Delete button (only enabled for
-        // deletable options) can remove these, unlike the built-in presets.
-        const savedOptions = this.plotsStore.customGeneSets.map(set => ({
-            label: set.name,
-            genes: set.genes,
-            deletable: true,
-            abbrev: 'SAVED',
-            color: '#888',
-            description: set.description || undefined,
-        }));
-        return [
-            // First option, with an empty gene list: GenesSelection
-            // recognizes this exact label as its built-in "custom text
-            // entry" mode (isCustomGeneSelection) — selecting it clears the
-            // box (an empty option resolves to an empty query, see
-            // onGeneListOptionChange) and hides the "Number of Genes" input,
-            // since there's no preset behind it to slice from.
-            { label: GeneOptionLabel.USER_DEFINED_OPTION as string, genes: [] },
-            ...staticOptions,
-            ...dynamicOptions,
-            ...savedOptions,
-        ];
+        const cancerType: IGeneListOption[] = this.plotsStore.cancerTypeGeneLists.map(
+            list => ({
+                id: list.id,
+                label: list.label,
+                genes: list.genes,
+                abbrev: '',
+                color: '',
+                section: 'cancerType',
+                description: list.description,
+            })
+        );
+        const curated: IGeneListOption[] = MRNA_TAB_PICKER_GENE_GROUPS.map(
+            g => ({
+                id: g.id,
+                label: g.label,
+                genes: g.genes,
+                abbrev: g.abbrev,
+                color: g.color,
+                section: 'curated',
+            })
+        );
+        const saved: IGeneListOption[] = this.plotsStore.customGeneSets.map(
+            set => ({
+                id: set.id,
+                label: set.name,
+                genes: set.genes,
+                abbrev: 'SAVED',
+                color: '#888',
+                section: 'saved',
+                description: set.description || undefined,
+            })
+        );
+        return [...cancerType, ...patient, ...curated, ...saved];
     }
 
-    // The GenesSelection popover's most recent selection — whatever's
-    // currently typed, or the dropdown option it came from — so it survives
-    // closing (submitted or not) and reopening the popover, as long as the
-    // user hasn't changed it since. GenesSelection itself gets fully
-    // unmounted/remounted on close (the popover uses destroyTooltipOnHide),
-    // which would otherwise silently discard this every time. Updated live
-    // on every keystroke/pick; a fresh pick or edit simply overwrites it.
-    @observable.ref private geneSelectionRememberedQuery:
-        | string
-        | undefined = undefined;
-    @observable.ref private geneSelectionRememberedOption:
-        | { label: GeneOptionLabel | string; value: string; genes: string[] }
-        | undefined = undefined;
+    // undefined until the user opens or closes the editor; until then it is
+    // shown whenever the plotted genes are not one of the lists.
+    @observable private customEditorOpen: boolean | undefined = undefined;
+    @observable private draftEdited: string | undefined = undefined;
 
-    // What's actually passed to GenesSelection as `initialGeneQuery`/
-    // `initialSelectedOption` — a snapshot of the two fields above taken once
-    // when the popover opens (see onGeneMenuVisibleChange), then left
-    // untouched for the rest of that session. (A snapshot, not the live
-    // value, for the same reason it isn't fed through `selectedOption`:
-    // GenesSelection re-renders with whatever this component passes down
-    // while it's mounted, so a live value here would still need to avoid
-    // tripping any "did anything change" checks that might read it — keeping
-    // it frozen per-session is simplest.)
-    @observable.ref private geneSelectionInitialQuery: string | undefined;
-    @observable.ref private geneSelectionInitialOption:
-        | { label: GeneOptionLabel | string; value: string; genes: string[] }
-        | undefined;
-
-    @action.bound
-    private onGenesSelectionQueryChange(
-        value: string,
-        selectedOption:
-            | {
-                  label: GeneOptionLabel | string;
-                  value: string;
-                  genes: string[];
-              }
-            | undefined,
-        _orderedGenes: SingleGeneQuery[]
-    ) {
-        this.geneSelectionRememberedQuery = value;
-        this.geneSelectionRememberedOption = selectedOption;
+    @computed private get genePickerDraft(): string {
+        return this.draftEdited === undefined
+            ? this.plotsStore.effectiveGeneSymbols.join(' ')
+            : this.draftEdited;
     }
 
-    // Adding genes via the "Add genes" popover: GenesSelection (shared with
-    // the enrichments tab's gene-bar-plot picker — see GeneBarPlot.tsx) gives
-    // us the predefined-sets dropdown and a free-text paste box in one
-    // widget, both funneling through its own Submit button into this single
-    // handler.
     @action.bound
-    private onGenesSelectionSubmit(
-        _value: string,
-        orderedGenes: SingleGeneQuery[],
-        _label: string
-    ) {
-        const symbols = orderedGenes.map(q => q.gene);
-        if (symbols.length === 0) {
+    private setGenePickerDraft(draft: string) {
+        this.draftEdited = draft;
+    }
+
+    @action.bound
+    private onSelectGeneList(list: IGeneListOption) {
+        this.plotsStore.setMrnaTabSelections(list.genes);
+        this.customEditorOpen = false;
+    }
+
+    @computed private get plottedGenesAreCustom(): boolean {
+        const genes = this.plotsStore.effectiveGeneSymbols;
+        return (
+            genes.length > 0 &&
+            !this.geneListOptions.some(l => sameGeneSet(l.genes, genes))
+        );
+    }
+
+    @computed private get showCustomEditor(): boolean {
+        return this.customEditorOpen === undefined
+            ? this.plottedGenesAreCustom
+            : this.customEditorOpen;
+    }
+
+    @action.bound
+    private openCustomEditor() {
+        this.customEditorOpen = true;
+    }
+
+    @action.bound
+    private closeCustomEditor() {
+        this.customEditorOpen = false;
+    }
+
+    @action.bound
+    private onGenePickerPlot(genes: string[]) {
+        if (genes.length === 0) {
             return;
         }
-        // Replaces the current plot/table selection outright rather than
-        // merging with it — this popover isn't meant for mixing and matching
-        // several sets, just for "here's the gene list I want," so submitting
-        // one always reflects only what's currently in the box.
-        this.plotsStore.setMrnaTabSelections(symbols);
-        // Deliberately NOT clearing geneSelectionRememberedQuery/Option here:
-        // reopening right after a submit should still show what was just
-        // submitted (nothing's been modified since), not reset to blank.
-        this.geneMenuOpen = false;
+        this.plotsStore.setMrnaTabSelections(genes);
     }
 
     // --- "Save gene list" dialog --------------------------------------------
-    // Lets the user name (and optionally describe) whatever GenesSelection's
-    // own Save button reports as currently valid, so it's persisted (to
-    // localStorage, via plotsStore.addCustomGeneSet) as a new, deletable
-    // option in that same dropdown.
+    // Lets the user name (and optionally describe) a custom list from the
+    // gene picker, so it's persisted (to localStorage, via
+    // plotsStore.addCustomGeneSet) under the picker's saved lists.
     @observable private saveDialogOpen: boolean = false;
     @observable private saveDialogName: string = '';
     @observable private saveDialogDescription: string = '';
     @observable.ref private saveDialogGenes: string[] = [];
 
     @action.bound
-    private onGenesSelectionSave(genes: string[]) {
+    private onGenePickerSave(genes: string[]) {
         if (genes.length === 0) {
             return;
         }
@@ -2636,36 +2782,9 @@ export default class MrnaTabContent extends React.Component<
         this.saveDialogOpen = true;
     }
 
-    // Bumped whenever the box's content needs to be forced back to empty
-    // (see onGenesSelectionDelete) — GenesSelection only reads
-    // initialGeneQuery/initialSelectedOption in its constructor, so changing
-    // this key remounts it with those fresh values instead of leaving its
-    // own (now-stale) internal state in place.
-    @observable private geneSelectionResetKey: number = 0;
-
-    // Removes a saved custom gene set by name (GenesSelection's Delete
-    // button only enables for options marked `deletable` in
-    // geneSelectionOptions, i.e. our own saved sets, never a built-in
-    // preset — see geneSelectionOptions/deleteButtonDisabled), then clears
-    // the box back to the neutral "User-defined genes" state since whatever
-    // was showing (the just-deleted list) no longer exists.
     @action.bound
-    private onGenesSelectionDelete(label: string) {
-        const match = this.plotsStore.customGeneSets.find(
-            s => s.name === label
-        );
-        if (match) {
-            this.plotsStore.removeCustomGeneSet(match.id);
-        }
-        this.geneSelectionRememberedQuery = undefined;
-        this.geneSelectionRememberedOption = undefined;
-        this.geneSelectionInitialQuery = '';
-        this.geneSelectionInitialOption = {
-            label: GeneOptionLabel.USER_DEFINED_OPTION,
-            value: '',
-            genes: [],
-        };
-        this.geneSelectionResetKey++;
+    private onGenePickerDeleteSaved(id: string) {
+        this.plotsStore.removeCustomGeneSet(id);
     }
 
     @action.bound
@@ -2744,53 +2863,57 @@ export default class MrnaTabContent extends React.Component<
         );
     }
 
-    private renderGeneSetsButton(): JSX.Element {
-        const overlay = (
-            <div style={{ padding: 6 }}>
-                <GenesSelection
-                    key={this.geneSelectionResetKey}
-                    options={this.geneSelectionOptions}
-                    // Always the neutral "User-defined genes, nothing typed"
-                    // starting point — restoring unsubmitted content goes
-                    // through initialGeneQuery below instead (see its comment
-                    // for why).
-                    selectedOption={{
-                        label: GeneOptionLabel.USER_DEFINED_OPTION,
-                        value: '',
-                    }}
-                    // Restores the last selection (text + which dropdown
-                    // option it came from, if any) as long as the user
-                    // hasn't changed it since — see geneSelectionInitialQuery
-                    // /geneSelectionInitialOption.
-                    initialGeneQuery={this.geneSelectionInitialQuery}
-                    initialSelectedOption={this.geneSelectionInitialOption}
-                    onQueryChange={this.onGenesSelectionQueryChange}
-                    onSelectedGenesChange={this.onGenesSelectionSubmit}
-                    defaultNumberOfGenes={GENES_SELECTION_MAX_GENES}
-                    maxNumberOfGenes={GENES_SELECTION_MAX_GENES}
-                    // Our presets are fixed gene lists, not a "top N by some
-                    // metric" ranking, so there's nothing for this input to
-                    // usefully control.
-                    hideNumberOfGenesInput={true}
-                    showSaveDeleteButtons={true}
-                    onSave={this.onGenesSelectionSave}
-                    onDelete={this.onGenesSelectionDelete}
-                />
-            </div>
-        );
+    // The "Genes" row: a dropdown of gene lists (plus a custom-list option)
+    // and, when composing a custom list, the editor beneath it. Rendered in its
+    // own Observer so interacting with it doesn't re-render the chart.
+    private renderGeneListRow = (): JSX.Element => {
+        const noPatientData =
+            this.expressionTableSampleIds.length === 0 &&
+            this.plotsStore.patientSamplesExpression.isComplete;
+        if (noPatientData) {
+            return (
+                <div className="alert alert-info">
+                    No mRNA expression data to show for this patient's
+                    sample(s).
+                </div>
+            );
+        }
         return (
-            <DefaultTooltip
-                trigger={['click']}
-                placement="bottomLeft"
-                destroyTooltipOnHide={true}
-                overlay={overlay}
-                visible={this.geneMenuOpen}
-                onVisibleChange={this.onGeneMenuVisibleChange}
-            >
-                <button className="btn btn-default btn-sm">Select genes</button>
-            </DefaultTooltip>
+            <>
+                <div style={CONTROL_ROW_STYLE}>
+                    <strong style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
+                        Genes:
+                    </strong>
+                    <div style={CONTROL_LINE_BREAK_STYLE} />
+                    <div
+                        style={GENE_LIST_DROPDOWN_WRAPPER_STYLE}
+                        data-test="mrna-gene-list-select"
+                    >
+                        <MrnaGeneListSelect
+                            lists={this.geneListOptions}
+                            currentGenes={this.plotsStore.effectiveGeneSymbols}
+                            customActive={this.showCustomEditor}
+                            onSelectList={this.onSelectGeneList}
+                            onSelectCustom={this.openCustomEditor}
+                            onDeleteSaved={this.onGenePickerDeleteSaved}
+                        />
+                    </div>
+                </div>
+                {this.showCustomEditor && (
+                    <MrnaCustomGeneListEditor
+                        lists={this.geneListOptions}
+                        currentGenes={this.plotsStore.effectiveGeneSymbols}
+                        draft={this.genePickerDraft}
+                        maxGenes={GENES_SELECTION_MAX_GENES}
+                        onDraftChange={this.setGenePickerDraft}
+                        onPlot={this.onGenePickerPlot}
+                        onSave={this.onGenePickerSave}
+                        onClose={this.closeCustomEditor}
+                    />
+                )}
+            </>
         );
-    }
+    };
 
     // Banner shown when the user has selected more genes than the chart can
     // draw. The chart plots the first MAX_PLOT_GENES; this explains the rest
@@ -2809,6 +2932,57 @@ export default class MrnaTabContent extends React.Component<
                 {total} genes selected — only the first {MAX_PLOT_GENES} can be
                 plotted. Remove some genes or narrow your selection to see the
                 rest.
+            </div>
+        );
+    }
+
+    // Color key for the reference cohorts, shown at the top of the chart box
+    // (on the line below the chart toolbar) when more than one cohort is
+    // plotted.
+    private renderCohortLegend(): JSX.Element | null {
+        if (this.referenceCohorts.length < 2) {
+            return null;
+        }
+        return (
+            <div
+                data-test="mrna-cohort-legend"
+                style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    columnGap: 16,
+                    rowGap: 4,
+                    // Clears the toolbar, which floats over the box's top
+                    // right corner.
+                    margin: '28px 10px 0 10px',
+                    fontSize: 12,
+                    color: '#333',
+                }}
+            >
+                {this.referenceCohorts.map(cohort => {
+                    const colors = this.cohortColors(cohort.mode);
+                    return (
+                        <span
+                            key={cohort.mode}
+                            style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 6,
+                            }}
+                        >
+                            <span
+                                style={{
+                                    display: 'inline-block',
+                                    width: 12,
+                                    height: 12,
+                                    background: colors.dots,
+                                    border: `1.5px solid ${colors.box}`,
+                                }}
+                            />
+                            {cohort.label} (
+                            {cohort.sampleIds.size.toLocaleString('en-US')})
+                        </span>
+                    );
+                })}
             </div>
         );
     }
@@ -2861,17 +3035,21 @@ export default class MrnaTabContent extends React.Component<
             );
         }
 
-        const n = this.genes.length;
+        const extent = this.categoryExtent;
         const swap = this.plotsStore.swapAxes;
-        // Per-gene size along the category axis, the same in both orientations
-        // so the row/column spacing — and, since the box/jitter extents are in
-        // category units, each gene's box extent — stay compact and identical
-        // whether the axes are flipped or not. VALUE_AXIS_SIZE fixes the value
-        // axis length in the swapped layout.
+        // Size of one category unit (one cohort box), the same in both
+        // orientations so the row/column spacing — and, since the box/jitter
+        // extents are in category units, each box's extent — stay compact and
+        // identical whether the axes are flipped or not. VALUE_AXIS_SIZE fixes
+        // the value axis length in the swapped layout.
         const VALUE_AXIS_SIZE = 520;
+        // Non-swapped: the value axis runs along the top, with its tick
+        // labels and title above the plot.
+        const VALUE_AXIS_TOP_PAD = 70;
+        const VALUE_AXIS_BOTTOM_PAD = 40;
         const PER_GENE = 30;
         // The plot's intrinsic drawing width (this drives box-plot scaling).
-        const plotWidth = swap ? 170 + n * PER_GENE : 720;
+        const plotWidth = swap ? 170 + extent * PER_GENE : 720;
         // The toolbar (log/swap/violin + download) needs a minimum canvas width.
         // When the plot is narrower than that — e.g. a single gene in swapped
         // mode — widen the SVG canvas and put the extra into right padding, so
@@ -2879,7 +3057,7 @@ export default class MrnaTabContent extends React.Component<
         const MIN_CANVAS_WIDTH = 360;
         const extraRightPad = Math.max(0, MIN_CANVAS_WIDTH - plotWidth);
         const chartWidth = plotWidth + extraRightPad;
-        const chartHeight = swap ? VALUE_AXIS_SIZE : 140 + n * PER_GENE;
+        const chartHeight = swap ? VALUE_AXIS_SIZE : 140 + extent * PER_GENE;
         // .borderedChart (ChartContainer) adds 10px padding + 1px dashed border
         // on each side. The wrapper below must include this chrome, otherwise
         // the fixed-width SVG overflows ChartContainer's inner scroll div,
@@ -2905,21 +3083,28 @@ export default class MrnaTabContent extends React.Component<
             0
         );
         const geneAxisPad = Math.min(
-            140,
+            160,
             Math.max(50, Math.ceil(maxGeneLabelWidth * 1.1) + 16)
         );
         const padding = swap
-            ? { top: 30, bottom: 110, left: 90, right: 25 + extraRightPad }
+            ? {
+                  top: 30,
+                  bottom: 110,
+                  left: 90,
+                  right: 25 + extraRightPad,
+              }
             : {
-                  top: 20,
-                  bottom: 80,
+                  top: VALUE_AXIS_TOP_PAD,
+                  bottom: VALUE_AXIS_BOTTOM_PAD,
                   left: geneAxisPad,
                   right: 25 + extraRightPad,
               };
         const valueLabel = profile.name;
         const valueScale = this.useLog ? 'log' : 'linear';
-        const categoryDomain: [number, number] = [0, n + 0.5];
-        const categoryTickValues = this.plotGenes.map((g, i) => i + 1);
+        const categoryDomain: [number, number] = [0, extent + 0.5];
+        const categoryTickValues = this.plotGenes.map((g, i) =>
+            this.geneCategoryCenter(i)
+        );
         const categoryTickFormat = this.plotGenes.map(g => g.symbol);
         // GeneTickLabel renders the gene symbol and, when OncoKB curates the
         // gene, shows its summary/background on hover.
@@ -2943,13 +3128,28 @@ export default class MrnaTabContent extends React.Component<
         );
         // The value-axis label rotates with the axis. When it's on the left
         // (swapped layout), it needs more outward padding so it sits clear of
-        // the tick numbers.
-        const valueAxisProps = {
-            label: valueLabel,
-            tickValues: this.valueTicks,
-            tickFormat: formatValueTick,
-            style: { axisLabel: { padding: swap ? 55 : 38 } },
-        };
+        // the tick numbers. Non-swapped, the value axis is drawn twice: along
+        // the top (title, tick marks and labels, no axis line) and along the
+        // bottom (axis line, tick marks and labels).
+        const valueAxisProps: any = swap
+            ? {
+                  label: valueLabel,
+                  tickValues: this.valueTicks,
+                  tickFormat: formatValueTick,
+                  style: { axisLabel: { padding: 55 } },
+              }
+            : {
+                  label: valueLabel,
+                  tickValues: this.valueTicks,
+                  tickFormat: formatValueTick,
+                  orientation: 'top',
+                  crossAxis: false,
+                  offsetY: VALUE_AXIS_TOP_PAD,
+                  style: {
+                      ticks: { stroke: 'black', size: 4 },
+                      axisLabel: { padding: 30 },
+                  },
+              };
         // When the gene axis is on the bottom (swapped), rotate the gene
         // labels -45° so they don't run into each other across narrow columns.
         // crossAxis={false} + offsetX/offsetY pin the gene-axis line (and its
@@ -2957,14 +3157,24 @@ export default class MrnaTabContent extends React.Component<
         // default Victory draws an axis at the *zero* of the opposite domain,
         // which floats the gene names into the middle of the plot (and over
         // the boxes) once values go negative (e.g. z-scores).
+        // With several cohorts, the gene axis line is broken between genes:
+        // Victory's continuous axis line is hidden and one segment per gene
+        // group is drawn along it instead (see geneAxisSegments).
+        const breakCategoryAxis = this.referenceCohorts.length > 1;
+        const categoryAxisLineStyle = breakCategoryAxis
+            ? { axis: { stroke: 'none' } }
+            : {};
         const categoryAxisProps: any = swap
             ? {
                   tickValues: categoryTickValues,
                   tickFormat: categoryTickFormat,
                   tickLabelComponent: categoryTickLabelSwap,
                   crossAxis: false,
-                  offsetY: 100,
+                  // The broken axis is drawn at the plot's bottom edge (see
+                  // geneAxisSegments), so its ticks sit there too.
+                  offsetY: breakCategoryAxis ? padding.bottom : 100,
                   style: {
+                      ...categoryAxisLineStyle,
                       tickLabels: {
                           angle: -45,
                           textAnchor: 'end',
@@ -2979,6 +3189,7 @@ export default class MrnaTabContent extends React.Component<
                   crossAxis: false,
                   // Pin the gene axis to the plot area's left edge.
                   offsetX: geneAxisPad,
+                  style: categoryAxisLineStyle,
               };
 
         return (
@@ -3091,6 +3302,7 @@ export default class MrnaTabContent extends React.Component<
                             Violin
                         </label>
                     </div>
+                    {this.renderCohortLegend()}
                     <VictoryChart
                         theme={CBIOPORTAL_VICTORY_THEME}
                         height={chartHeight}
@@ -3113,12 +3325,14 @@ export default class MrnaTabContent extends React.Component<
                             />
                         }
                     >
-                        {/* independent (bottom) axis */}
+                        {/* independent axis: genes along the bottom when swapped,
+                        otherwise values along the top and bottom */}
                         {swap ? (
                             <VictoryAxis {...categoryAxisProps} />
                         ) : (
                             <VictoryAxis {...valueAxisProps} />
                         )}
+                        {swap ? null : this.bottomValueAxis}
                         {/* dependent (left) axis */}
                         {swap ? (
                             <VictoryAxis dependentAxis {...valueAxisProps} />
@@ -3129,6 +3343,7 @@ export default class MrnaTabContent extends React.Component<
                         {this.plotsStore.violin ? this.violinShapes : null}
                         {/* box drawn here so it sits under the scatter cloud (and
                         over the violin fill) */}
+                        {breakCategoryAxis ? this.geneAxisSegments : null}
                         {this.boxLines}
                         {/* scatter cloud on top of the box in scatter mode */}
                         {this.plotsStore.violin ? null : (
@@ -3137,7 +3352,10 @@ export default class MrnaTabContent extends React.Component<
                                 size={2}
                                 style={{
                                     data: {
-                                        fill: '#7e7e7e',
+                                        fill: (datum: IPoint) =>
+                                            this.cohortColors(
+                                                datum.cohortMode || 'all'
+                                            ).dots,
                                         fillOpacity: 0.25,
                                     },
                                 }}
