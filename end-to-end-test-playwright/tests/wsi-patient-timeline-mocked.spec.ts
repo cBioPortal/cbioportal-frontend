@@ -353,113 +353,103 @@ async function hoverPathologyEvent(page: Page, title: string) {
     throw new Error(`No timeline event shows a "${title}" tooltip`);
 }
 
-if (process.env.PW_SUITE === 'wsi') {
-    test.describe('WSI patient timeline pathology slide links', () => {
-        test('a timeline tooltip link opens the Pathology Slides tab scoped to its event', async ({
+test.describe('WSI patient timeline pathology slide links', () => {
+    test('a timeline tooltip link opens the Pathology Slides tab scoped to its event', async ({
+        page,
+    }) => {
+        const accessRequests: string[] = [];
+        const tileServerRequests: TileServerRequest[] = [];
+        await installPatientPageMocks(page, accessRequests, tileServerRequests);
+        await page.goto(
+            `/patient/summary?studyId=${STUDY_ID}&caseId=${PATIENT_ID}`
+        );
+
+        const tooltip = await hoverPathologyEvent(
             page,
-        }) => {
-            const accessRequests: string[] = [];
-            const tileServerRequests: TileServerRequest[] = [];
-            await installPatientPageMocks(
-                page,
-                accessRequests,
-                tileServerRequests
-            );
-            await page.goto(
-                `/patient/summary?studyId=${STUDY_ID}&caseId=${PATIENT_ID}`
-            );
-
-            const tooltip = await hoverPathologyEvent(
-                page,
-                'Pathology slides · H&E · Block-matched'
-            );
-            await expect(tooltip).toContainText(SAMPLE_ID);
-            await expect(tooltip).toContainText(
-                '-10 days (d-10) — 10 days before sequencing (d0)'
-            );
-            await expect(tooltip).toContainText('Part 1 / Block A1');
-            await expect(tooltip).toContainText(/Slides\s*1/);
-            await expect(tooltip).not.toContainText('viewable');
-            const link = tooltip.getByRole('link', {
-                name: `Open slides (H&E, ${SAMPLE_ID})`,
-            });
-            // The link is the event's LINKOUT.
-            expect(await link.getAttribute('href')).toBe(HNE_LINKOUT);
-            // No slide is opened while the Summary tab is showing.
-            expect(tileServerRequests).toEqual([]);
-
-            // Enter the tooltip so it stays open, then follow the link.
-            const linkBox = await link.boundingBox();
-            await page.mouse.move(
-                linkBox!.x + linkBox!.width / 2,
-                linkBox!.y + linkBox!.height / 2
-            );
-            await link.click();
-
-            await expect(page).toHaveURL(/\/patient\/wsiHESlides\?/);
-            expect(new URL(page.url()).searchParams.get('sampleId')).toBe(
-                SAMPLE_ID
-            );
-            await expectListedSlides(page, [HNE_KEY]);
-            await expect(
-                page.getByTestId(`wsi-slide-item-${HNE_KEY}`)
-            ).toHaveAttribute('aria-current', 'true', { timeout: 30000 });
-            await expect
-                .poll(() => requestedSlideKeys(tileServerRequests), {
-                    timeout: 30000,
-                })
-                .toContain(HNE_KEY);
-            expectTilesWithinLinkedSample(tileServerRequests);
-            // The retired slide access endpoint is never called.
-            expect(accessRequests).toEqual([]);
+            'Pathology slides · H&E · Block-matched'
+        );
+        await expect(tooltip).toContainText(SAMPLE_ID);
+        await expect(tooltip).toContainText(
+            '-10 days (d-10) — 10 days before sequencing (d0)'
+        );
+        await expect(tooltip).toContainText('Part 1 / Block A1');
+        await expect(tooltip).toContainText(/Slides\s*1/);
+        await expect(tooltip).not.toContainText('viewable');
+        const link = tooltip.getByRole('link', {
+            name: `Open slides (H&E, ${SAMPLE_ID})`,
         });
+        // The link is the event's LINKOUT.
+        expect(await link.getAttribute('href')).toBe(HNE_LINKOUT);
+        // No slide is opened while the Summary tab is showing.
+        expect(tileServerRequests).toEqual([]);
 
-        test("a PART event's part key scopes the Pathology Slides tab to that part", async ({
-            page,
-        }) => {
-            const accessRequests: string[] = [];
-            const tileServerRequests: TileServerRequest[] = [];
-            await installPatientPageMocks(
-                page,
-                accessRequests,
-                tileServerRequests
-            );
-            await page.goto(
-                `/patient/summary?studyId=${STUDY_ID}&caseId=${PATIENT_ID}`
-            );
+        // Enter the tooltip so it stays open, then follow the link.
+        const linkBox = await link.boundingBox();
+        await page.mouse.move(
+            linkBox!.x + linkBox!.width / 2,
+            linkBox!.y + linkBox!.height / 2
+        );
+        await link.click();
 
-            const tooltip = await hoverPathologyEvent(
-                page,
-                'Pathology slides · H&E · Part-matched'
-            );
-            await expect(tooltip).toContainText(LATER_SAMPLE_ID);
-            const link = tooltip.getByRole('link', {
-                name: `Open slides (H&E, ${LATER_SAMPLE_ID})`,
-            });
-            expect(await link.getAttribute('href')).toBe(PART_LINKOUT);
-
-            const linkBox = await link.boundingBox();
-            await page.mouse.move(
-                linkBox!.x + linkBox!.width / 2,
-                linkBox!.y + linkBox!.height / 2
-            );
-            await link.click();
-
-            await expect(page).toHaveURL(/\/patient\/wsiHESlides\?/);
-            // Only part 2's slide: the sample's part 3 slide is left out.
-            await expectListedSlides(page, [LATER_KEY]);
-            await expect(
-                page.getByTestId(`wsi-slide-item-${LATER_KEY}`)
-            ).toHaveAttribute('aria-current', 'true', { timeout: 30000 });
-            await expect
-                .poll(() => requestedSlideKeys(tileServerRequests), {
-                    timeout: 30000,
-                })
-                .toContain(LATER_KEY);
-            expect(requestedSlideKeys(tileServerRequests)).not.toContain(
-                OTHER_PART_KEY
-            );
-            expect(accessRequests).toEqual([]);
-        });
+        await expect(page).toHaveURL(/\/patient\/wsiHESlides\?/);
+        expect(new URL(page.url()).searchParams.get('sampleId')).toBe(
+            SAMPLE_ID
+        );
+        await expectListedSlides(page, [HNE_KEY]);
+        await expect(
+            page.getByTestId(`wsi-slide-item-${HNE_KEY}`)
+        ).toHaveAttribute('aria-current', 'true', { timeout: 30000 });
+        await expect
+            .poll(() => requestedSlideKeys(tileServerRequests), {
+                timeout: 30000,
+            })
+            .toContain(HNE_KEY);
+        expectTilesWithinLinkedSample(tileServerRequests);
+        // The retired slide access endpoint is never called.
+        expect(accessRequests).toEqual([]);
     });
-}
+
+    test("a PART event's part key scopes the Pathology Slides tab to that part", async ({
+        page,
+    }) => {
+        const accessRequests: string[] = [];
+        const tileServerRequests: TileServerRequest[] = [];
+        await installPatientPageMocks(page, accessRequests, tileServerRequests);
+        await page.goto(
+            `/patient/summary?studyId=${STUDY_ID}&caseId=${PATIENT_ID}`
+        );
+
+        const tooltip = await hoverPathologyEvent(
+            page,
+            'Pathology slides · H&E · Part-matched'
+        );
+        await expect(tooltip).toContainText(LATER_SAMPLE_ID);
+        const link = tooltip.getByRole('link', {
+            name: `Open slides (H&E, ${LATER_SAMPLE_ID})`,
+        });
+        expect(await link.getAttribute('href')).toBe(PART_LINKOUT);
+
+        const linkBox = await link.boundingBox();
+        await page.mouse.move(
+            linkBox!.x + linkBox!.width / 2,
+            linkBox!.y + linkBox!.height / 2
+        );
+        await link.click();
+
+        await expect(page).toHaveURL(/\/patient\/wsiHESlides\?/);
+        // Only part 2's slide: the sample's part 3 slide is left out.
+        await expectListedSlides(page, [LATER_KEY]);
+        await expect(
+            page.getByTestId(`wsi-slide-item-${LATER_KEY}`)
+        ).toHaveAttribute('aria-current', 'true', { timeout: 30000 });
+        await expect
+            .poll(() => requestedSlideKeys(tileServerRequests), {
+                timeout: 30000,
+            })
+            .toContain(LATER_KEY);
+        expect(requestedSlideKeys(tileServerRequests)).not.toContain(
+            OTHER_PART_KEY
+        );
+        expect(accessRequests).toEqual([]);
+    });
+});

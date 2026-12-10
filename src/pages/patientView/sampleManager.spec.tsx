@@ -69,6 +69,21 @@ describe('SampleManager', () => {
             -5
         );
     });
+
+    it('counts SAMPLE_ACQUISITION events, as the slide viewer does', () => {
+        const sampleIds = ['TCGA-BK-A0CC-01'];
+        const acquisition = {
+            ...getClinicalEvent('TCGA-BK-A0CC-01'),
+            eventType: 'SAMPLE_ACQUISITION',
+            startNumberOfDaysSinceDiagnosis: 7,
+        };
+        assert.equal(
+            getSpecimenCollectionDayMap(sampleIds, [acquisition]).get(
+                'TCGA-BK-A0CC-01'
+            ),
+            7
+        );
+    });
 });
 
 function getClinicalEvent(sampleID: string): ClinicalEvent {
