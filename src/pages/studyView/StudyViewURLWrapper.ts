@@ -4,10 +4,11 @@ import { PagePath } from '../../shared/enums/PagePaths';
 import { computed, makeObservable } from 'mobx';
 import { StudyViewPageTabKeyEnum } from './StudyViewPageTabs';
 import ExtendedRouterStore from '../../shared/lib/ExtendedRouterStore';
+import { PLOTS_TAB_URL_PARAMS } from 'shared/components/plots/PlotsTabUrlParameters';
 import {
-    PLOTS_TAB_URL_PARAMS,
-    PlotsColoringParamProps,
-} from 'shared/components/plots/PlotsTabUrlParameters';
+    EMBEDDINGS_URL_PARAMS,
+    EmbeddingsUrlQuery,
+} from 'shared/components/embeddings/EmbeddingsUrlParameters';
 
 export default class StudyViewURLWrapper extends URLWrapper<
     Pick<
@@ -17,19 +18,7 @@ export default class StudyViewURLWrapper extends URLWrapper<
         | 'plots_horz_selection'
         | 'plots_vert_selection'
         | 'plots_coloring_selection'
-        | 'embeddings_coloring_selection'
-        | 'embeddings_map'
-        | 'embeddings_tooltip_fields'
-        | 'embeddings_legend_collapsed'
-        | 'embeddings_panel2_coloring_selection'
-        | 'embeddings_panel2_map'
-        | 'embeddings_panel2_legend_collapsed'
-        | 'embeddings_panel3_coloring_selection'
-        | 'embeddings_panel3_map'
-        | 'embeddings_panel3_legend_collapsed'
-        | 'embeddings_panel4_coloring_selection'
-        | 'embeddings_panel4_map'
-        | 'embeddings_panel4_legend_collapsed'
+        | keyof EmbeddingsUrlQuery
         | 'geneset_list'
         | 'generic_assay_groups'
     >
@@ -39,31 +28,7 @@ export default class StudyViewURLWrapper extends URLWrapper<
             tab: { isSessionProp: false },
             resourceUrl: { isSessionProp: false },
             ...PLOTS_TAB_URL_PARAMS,
-            embeddings_coloring_selection: {
-                isSessionProp: false,
-                nestedObjectProps: PlotsColoringParamProps,
-            },
-            embeddings_map: { isSessionProp: false },
-            embeddings_tooltip_fields: { isSessionProp: false },
-            embeddings_legend_collapsed: { isSessionProp: false },
-            embeddings_panel2_coloring_selection: {
-                isSessionProp: false,
-                nestedObjectProps: PlotsColoringParamProps,
-            },
-            embeddings_panel2_map: { isSessionProp: false },
-            embeddings_panel2_legend_collapsed: { isSessionProp: false },
-            embeddings_panel3_coloring_selection: {
-                isSessionProp: false,
-                nestedObjectProps: PlotsColoringParamProps,
-            },
-            embeddings_panel3_map: { isSessionProp: false },
-            embeddings_panel3_legend_collapsed: { isSessionProp: false },
-            embeddings_panel4_coloring_selection: {
-                isSessionProp: false,
-                nestedObjectProps: PlotsColoringParamProps,
-            },
-            embeddings_panel4_map: { isSessionProp: false },
-            embeddings_panel4_legend_collapsed: { isSessionProp: false },
+            ...EMBEDDINGS_URL_PARAMS,
             geneset_list: { isSessionProp: true },
             generic_assay_groups: { isSessionProp: false },
         });

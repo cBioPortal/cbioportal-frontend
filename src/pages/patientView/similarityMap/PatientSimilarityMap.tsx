@@ -22,6 +22,7 @@ import {
 import { MapColoringContext } from './MapColoringContext';
 import { EmbeddingsTab } from 'pages/studyView/tabs/EmbeddingsTab';
 import { PatientViewPageStore } from '../clinicalInformation/PatientViewPageStore';
+import PatientViewUrlWrapper from '../PatientViewUrlWrapper';
 import {
     getEmbeddingOptionsForSamples,
     getStudyViewMapHandoff,
@@ -44,6 +45,11 @@ export interface IPatientSimilarityMapProps {
     patientViewPageStore: PatientViewPageStore;
     sampleManager: SampleManager;
     hasEmbeddingsFeatureFlag: boolean;
+    /**
+     * Keeps the panels, their maps and colouring in the URL, which moving to
+     * another patient leaves in place.
+     */
+    urlWrapper?: PatientViewUrlWrapper;
 }
 
 /**
@@ -126,7 +132,8 @@ export default class PatientSimilarityMap extends React.Component<
     // colour every sample of a patient alike without saying so.
     private readonly coloring = new MapColoringContext(
         this.props.patientViewPageStore,
-        () => this.selectedOption?.data.studyIds ?? []
+        () => this.selectedOption?.data.studyIds ?? [],
+        this.props.urlWrapper
     );
 
     @computed get mapStudyIds(): string[] {

@@ -9,6 +9,10 @@ import {
     PlotsSelectionParam,
     PLOTS_TAB_URL_PARAMS,
 } from 'shared/components/plots/PlotsTabUrlParameters';
+import {
+    EMBEDDINGS_URL_PARAMS,
+    EmbeddingsUrlQuery,
+} from 'shared/components/embeddings/EmbeddingsUrlParameters';
 
 /** Pathology Slides tab scope, set by pathology slide links. */
 export type PathologySlideSettings = {
@@ -50,7 +54,7 @@ export type PatientViewUrlQuery = {
     plots_coloring_selection: PlotsColoringParam;
     geneset_list: any;
     generic_assay_groups: any;
-};
+} & EmbeddingsUrlQuery;
 
 export default class PatientViewUrlWrapper extends URLWrapper<
     PatientViewUrlQuery
@@ -90,6 +94,7 @@ export default class PatientViewUrlWrapper extends URLWrapper<
                 },
             },
             ...PLOTS_TAB_URL_PARAMS,
+            ...EMBEDDINGS_URL_PARAMS,
             geneset_list: { isSessionProp: true },
             generic_assay_groups: { isSessionProp: false },
         });
