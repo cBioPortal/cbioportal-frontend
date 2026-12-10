@@ -35,6 +35,7 @@ import { ErrorAlert } from 'shared/components/errorScreen/ErrorAlert';
 import { ErrorInfo } from 'react';
 import { observable } from 'mobx';
 import { sendToLoggly } from 'shared/lib/tracking';
+import { reloadOnceForChunkLoadError } from 'shared/lib/chunkLoadReload';
 
 interface IContainerProps {
     location: Location;
@@ -174,7 +175,7 @@ export default class Container extends React.Component<IContainerProps, {}> {
 
 class ErrorBoundary extends React.Component<
     any,
-    { hasError: boolean; error?: Error }
+    { hasError: boolean; error?: Error; reloading?: boolean }
 > {
     @observable hasError = false;
 
@@ -191,13 +192,19 @@ class ErrorBoundary extends React.Component<
     }
 
     componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-        // You can also log the error to an error reporting service
+        if (reloadOnceForChunkLoadError(error)) {
+            this.setState({ reloading: true });
+            return;
+        }
 
         sendToLoggly({ message: error.message, tag: 'ERROR_JS' });
         this.hasError = true;
     }
 
     render() {
+        if (this.state.reloading) {
+            return null;
+        }
         if (this.state.hasError) {
             // fallback UI
             return (
