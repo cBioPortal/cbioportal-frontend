@@ -6,7 +6,6 @@ import { buildCBioPortalAPIUrl, buildCBioPortalPageUrl } from 'shared/api/urls';
 import LoadingIndicator from 'shared/components/loadingIndicator/LoadingIndicator';
 import { redirectToLogin } from 'shared/lib/redirectHelpers';
 import { useWsiClinicalRows, WsiPatientClinicalData } from './wsiClinicalRows';
-import WsiImageNoticeBanner from './WsiImageNoticeBanner';
 
 const WSI_OSD_PREFIX_URL = '/reactapp/osd-images/';
 
@@ -70,26 +69,23 @@ export function AppWsiViewer({
         clinicalData
     );
     return (
-        <>
-            <WsiImageNoticeBanner />
-            <React.Suspense
-                fallback={
-                    <div role="status" data-testid="wsi-viewer-loading">
-                        Loading pathology slides…
-                    </div>
+        <React.Suspense
+            fallback={
+                <div role="status" data-testid="wsi-viewer-loading">
+                    Loading pathology slides…
+                </div>
+            }
+        >
+            <LazyWsiViewer
+                {...viewerProps}
+                authScope={wsiAuthScope(userName)}
+                showDownload={
+                    getServerConfig().skin_hide_download_controls ===
+                    DownloadControlOption.SHOW_ALL
                 }
-            >
-                <LazyWsiViewer
-                    {...viewerProps}
-                    authScope={wsiAuthScope(userName)}
-                    showDownload={
-                        getServerConfig().skin_hide_download_controls ===
-                        DownloadControlOption.SHOW_ALL
-                    }
-                    renderLoading={renderWsiLoading}
-                    clinicalRows={clinicalRows}
-                />
-            </React.Suspense>
-        </>
+                renderLoading={renderWsiLoading}
+                clinicalRows={clinicalRows}
+            />
+        </React.Suspense>
     );
 }

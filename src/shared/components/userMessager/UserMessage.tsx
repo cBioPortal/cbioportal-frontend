@@ -19,13 +19,6 @@ export interface IUserMessage {
     id: string;
     showCondition?: (routingStore: ExtendedRouterStore) => void;
     backgroundColor?: string;
-    /**
-     * Leaves out the close button, so the message's own `data-action`
-     * button (e.g. an acknowledgement) is the only way to dismiss it.
-     */
-    hideClose?: boolean;
-    /** Called when the user dismisses the message for good (not "remind me"). */
-    onDismiss?: () => void;
 }
 
 function makeMessageKey(id: string) {
@@ -82,11 +75,6 @@ if (
 interface IUserMessagerProps {
     dataUrl?: string;
     messages?: IUserMessage[];
-    /**
-     * Also show status page messages (default). Off for a page's own banner,
-     * so they don't show twice next to the app's banner.
-     */
-    includeStatusMessages?: boolean;
 }
 
 @observer
@@ -101,10 +89,7 @@ export default class UserMessager extends React.Component<
             const staticMessages = props.messages || MESSAGE_DATA || [];
 
             // Fetch messages from all status providers
-            const statusMessages =
-                props.includeStatusMessages === false
-                    ? []
-                    : await this.fetchStatusProviderMessages();
+            const statusMessages = await this.fetchStatusProviderMessages();
 
             // Combine status provider messages with static messages
             // Status provider messages take priority (appear first)
@@ -161,7 +146,6 @@ export default class UserMessager extends React.Component<
     markMessageDismissed(message: IUserMessage) {
         localStorage.setItem(makeMessageKey(message.id), 'shown');
         this.dismissed = true;
-        message.onDismiss?.();
     }
 
     @action
@@ -207,16 +191,14 @@ export default class UserMessager extends React.Component<
                         onClick={this.handleClick}
                         style={bannerStyle}
                     >
-                        {!this.shownMessage.hideClose && (
-                            <i
-                                className={classNames(
-                                    styles.close,
-                                    'fa',
-                                    'fa-close'
-                                )}
-                                onClick={this.close}
-                            />
-                        )}
+                        <i
+                            className={classNames(
+                                styles.close,
+                                'fa',
+                                'fa-close'
+                            )}
+                            onClick={this.close}
+                        />
                         {typeof this.shownMessage.content === 'string' ? (
                             <div
                                 dangerouslySetInnerHTML={{
