@@ -18,12 +18,15 @@ import {
     WsiSampleTimelineMap,
 } from 'cbioportal-wsi-viewer';
 import { getTextWidth } from 'cbioportal-frontend-commons';
-import SampleMarker, { MultipleSampleMarker } from './SampleMarker';
+import SampleMarker, {
+    MultipleSampleMarker,
+} from 'pages/patientView/timeline/SampleMarker';
 import {
     getNumberRangeLabel,
     getSortedSampleInfo,
-} from './TimelineWrapperUtils';
-import { ISampleMetaDeta } from './TimelineWrapper';
+} from 'pages/patientView/timeline/TimelineWrapperUtils';
+import { ISampleMetaDeta } from 'pages/patientView/timeline/TimelineWrapper';
+import { ClinicalEventTypeExtension } from 'pages/patientView/timeline/clinicalEventTypeExtension';
 import { PatientViewPageTabs } from 'pages/patientView/PatientViewPageTabIds';
 
 /*
@@ -52,50 +55,6 @@ import { PatientViewPageTabs } from 'pages/patientView/PatientViewPageTabIds';
  */
 
 export const PATHOLOGY_SLIDES_EVENT_TYPE = 'PATHOLOGY SLIDES';
-
-/** Whether the events include PATHOLOGY SLIDES events. */
-export function hasPathologySlideEvents(
-    events: Array<{ eventType?: string }>
-): boolean {
-    return events.some(
-        e => e.eventType?.toUpperCase() === PATHOLOGY_SLIDES_EVENT_TYPE
-    );
-}
-
-/**
- * The events with LINKOUT dropped from PATHOLOGY SLIDES events, for a patient
- * view without a Pathology Slides tab for the link to open.
- */
-export function withoutPathologySlideLinkouts(
-    events: ClinicalEvent[]
-): ClinicalEvent[] {
-    return events.map(e =>
-        e.eventType?.toUpperCase() === PATHOLOGY_SLIDES_EVENT_TYPE
-            ? {
-                  ...e,
-                  attributes: e.attributes.filter(
-                      a => a.key.toUpperCase() !== 'LINKOUT'
-                  ),
-              }
-            : e
-    );
-}
-
-/**
- * Whether the Summary timeline draws PATHOLOGY SLIDES events linked to the
- * Pathology Slides tab: only when that tab is shown, so a link never points
- * at a missing tab. Undefined while the tab's decision is pending for events
- * that include slides; the timeline builds its tracks once, so it waits.
- */
-export function timelineShowsPathologySlides(
-    events: ClinicalEvent[],
-    slidesTab: { configured: boolean; pending: boolean; shown: boolean }
-): boolean | undefined {
-    if (!slidesTab.configured || !hasPathologySlideEvents(events)) {
-        return false;
-    }
-    return slidesTab.pending ? undefined : slidesTab.shown;
-}
 
 /**
  * A PATHOLOGY SLIDES event; only the fields the track reads, satisfied by
@@ -691,5 +650,60 @@ export function pathologySlidesTrackConfig(
             };
             configure(root);
         },
+    };
+}
+
+/** A PATHOLOGY SLIDES row's LINKOUT cell: "Open slides" when it links. */
+function renderPathologySlidesTableCell(
+    column: string,
+    row: string[],
+    header: string[],
+    patient: PathologySlidesPatient,
+    isPatientSample: IsPatientSample
+): JSX.Element | undefined {
+    if (column.toUpperCase() !== 'LINKOUT') {
+        return undefined;
+    }
+    const link = pathologySlideOpenLink(
+        { attributes: header.map((key, i) => ({ key, value: row[i] })) },
+        patient,
+        isPatientSample
+    );
+    return link ? (
+        <Link to={link.path} aria-label={link.label}>
+            Open slides
+        </Link>
+    ) : (
+        undefined
+    );
+}
+
+/**
+ * How the patient view draws PATHOLOGY SLIDES events when it shows the
+ * patient's Pathology Slides tab: the timeline track (after Sequencing, one
+ * row per stain, see pathologySlidesTrackConfig) and the Clinical Data
+ * table's LINKOUT as an "Open slides" link. Without the tab the events keep
+ * the generic track and table.
+ */
+export function pathologySlidesEventTypeExtension(
+    patient: PathologySlidesPatient,
+    sampleIds: string[]
+): ClinicalEventTypeExtension {
+    const isPatientSample: IsPatientSample = sampleId =>
+        sampleIds.includes(sampleId);
+    return {
+        eventType: PATHOLOGY_SLIDES_EVENT_TYPE,
+        sortOrder: { label: 'Pathology Slides', after: 'Sequencing' },
+        trackStructure: ['SUBTYPE'],
+        trackEventConfig: (caseMetaData, events) =>
+            pathologySlidesTrackConfig(caseMetaData, events, patient),
+        renderTableCell: (column, row, header) =>
+            renderPathologySlidesTableCell(
+                column,
+                row,
+                header,
+                patient,
+                isPatientSample
+            ),
     };
 }

@@ -2,7 +2,6 @@ import {
     formatDate,
     getAttributeValue,
     ITimelineConfig,
-    ITrackEventConfig,
     POINT_COLOR,
     TimelineEvent,
     TimelineLegendItem,
@@ -21,6 +20,7 @@ import SampleMarker, {
 import SampleManager from 'pages/patientView/SampleManager';
 import { ISampleMetaDeta } from 'pages/patientView/timeline/TimelineWrapper';
 import { ClinicalEvent } from 'cbioportal-ts-api-client';
+import { ClinicalEventTypeExtension } from './clinicalEventTypeExtension';
 import { getColor } from 'cbioportal-frontend-commons';
 import ReactMarkdown from 'react-markdown';
 
@@ -294,21 +294,20 @@ export function configureGenieTimeline(baseConfig: ITimelineConfig) {
 }
 
 /**
- * @param extraTrackEventRenderers renderers for tracks the page draws itself,
- * such as the PATHOLOGY SLIDES track of the patient's imported pathology
- * timeline events.
+ * @param extensions event types the page draws itself (see
+ * ClinicalEventTypeExtension), with `events` passed to their renderers.
  */
 export function buildBaseConfig(
     sampleManager: SampleManager,
     caseMetaData: ISampleMetaDeta,
-    extraTrackEventRenderers: ITrackEventConfig[] = []
+    extensions: ClinicalEventTypeExtension[] = [],
+    events: ClinicalEvent[] = []
 ) {
     let baseConfig: ITimelineConfig = {
         sortOrder: [
             'Specimen',
             'Sample Acquisition',
             'Sequencing',
-            'Pathology Slides',
             'Surgery',
             'Biobank Tissue',
             'Biobank Biofluid',
@@ -329,7 +328,6 @@ export function buildBaseConfig(
             ['LAB_TEST', 'TEST'],
             ['DIAGNOSIS', 'SUBTYPE'],
             ['PATHOLOGY', 'SUBTYPE'],
-            ['PATHOLOGY SLIDES', 'SUBTYPE'],
             ['BIOBANK TISSUE', 'SPECIMEN_TYPE', 'SITE', 'SUBTYPE'],
             ['BIOBANK BIOFLUID', 'SPECIMEN_TYPE', 'CELL_TYPE', 'SUBTYPE'],
         ],
@@ -429,7 +427,6 @@ export function buildBaseConfig(
                     };
                 },
             },
-            ...extraTrackEventRenderers,
             {
                 trackTypeMatch: /SPECIMEN|SAMPLE ACQUISITION|SEQUENCING/i,
                 configureTrack: (cat: TimelineTrackSpecification) => {
@@ -590,6 +587,27 @@ export function buildBaseConfig(
             },
         ],
     };
+
+    extensions.forEach(extension => {
+        if (extension.sortOrder) {
+            const { label, after } = extension.sortOrder;
+            const order = baseConfig.sortOrder!;
+            const at = order.indexOf(after);
+            order.splice(at < 0 ? order.length : at + 1, 0, label);
+        }
+        if (extension.trackStructure) {
+            baseConfig.trackStructures!.push([
+                extension.eventType.toUpperCase(),
+                ...extension.trackStructure,
+            ]);
+        }
+        if (extension.trackEventConfig) {
+            // Ahead of the generic renderers, so the extension's wins.
+            baseConfig.trackEventRenderers!.unshift(
+                extension.trackEventConfig(caseMetaData, events)
+            );
+        }
+    });
 
     return baseConfig;
 }

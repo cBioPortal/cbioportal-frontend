@@ -12,18 +12,18 @@ import {
 } from 'cbioportal-clinical-timeline';
 import { ClinicalEvent } from 'cbioportal-ts-api-client';
 import SampleManager from 'pages/patientView/SampleManager';
-import { buildBaseConfig, sortTracks } from './timeline_helpers';
 import {
-    hasPathologySlideEvents,
+    buildBaseConfig,
+    sortTracks,
+} from 'pages/patientView/timeline/timeline_helpers';
+import {
     pathologySlideGroupMarker,
     pathologySlideMarkerSample,
+    pathologySlidesEventTypeExtension,
     PathologySlidesPatient,
-    pathologySlidesTrackConfig,
-    timelineShowsPathologySlides,
     UNMATCHED_MARKER_COLOR,
-    withoutPathologySlideLinkouts,
 } from './pathologySlidesTimeline';
-import { ISampleMetaDeta } from './TimelineWrapper';
+import { ISampleMetaDeta } from 'pages/patientView/timeline/TimelineWrapper';
 
 function event(
     eventType: string,
@@ -135,9 +135,12 @@ const SEQUENCING = event('Sequencing', 962, { SAMPLE_ID: SAMPLE });
 
 function configuredTracks(slides: ClinicalEvent[]) {
     const data = [...slides, SEQUENCING];
-    const config = buildBaseConfig({} as SampleManager, CASE_META, [
-        pathologySlidesTrackConfig(CASE_META, data, PATIENT),
-    ]);
+    const config = buildBaseConfig(
+        {} as SampleManager,
+        CASE_META,
+        [pathologySlidesEventTypeExtension(PATIENT, [SAMPLE, OTHER_SAMPLE])],
+        data
+    );
     const tracks = sortTracks(config, data);
     configureTracks(tracks, config);
     return tracks;
@@ -173,26 +176,6 @@ function renderTooltip(track: TimelineTrackSpecification, item: TimelineEvent) {
     );
     return () => location;
 }
-
-describe('withoutPathologySlideLinkouts', () => {
-    it('drops LINKOUT from PATHOLOGY SLIDES events only', () => {
-        const slides = event('PATHOLOGY SLIDES', 10, {
-            SUBTYPE: 'H&E',
-            LINKOUT,
-        });
-        const imaging = event('IMAGING', 20, { linkout: 'https://x.org' });
-        const [slidesOut, imagingOut] = withoutPathologySlideLinkouts([
-            slides,
-            imaging,
-        ]);
-        expect(slidesOut.attributes.map(a => a.key)).toEqual(['SUBTYPE']);
-        expect(imagingOut).toBe(imaging);
-        expect(slides.attributes.map(a => a.key)).toEqual([
-            'SUBTYPE',
-            'LINKOUT',
-        ]);
-    });
-});
 
 describe('pathologySlideMarkerSample', () => {
     it("maps matched events to their sample's color and number", () => {
@@ -596,37 +579,5 @@ describe('PATHOLOGY SLIDES events with other attributes', () => {
         expect(screen.getByRole('link').getAttribute('aria-label')).toMatch(
             /^Open slides/
         );
-    });
-});
-
-describe('timelineShowsPathologySlides', () => {
-    const tab = { configured: true, pending: false, shown: true };
-
-    it('links slide events only when the Pathology Slides tab is shown', () => {
-        expect(timelineShowsPathologySlides([slide({})], tab)).toBe(true);
-        expect(
-            timelineShowsPathologySlides([slide({})], { ...tab, shown: false })
-        ).toBe(false);
-        expect(
-            timelineShowsPathologySlides([slide({})], {
-                ...tab,
-                configured: false,
-            })
-        ).toBe(false);
-    });
-
-    it('waits for the tab decision only when there are slide events', () => {
-        const pending = { ...tab, pending: true };
-        expect(
-            timelineShowsPathologySlides([slide({})], pending)
-        ).toBeUndefined();
-        expect(timelineShowsPathologySlides([SEQUENCING], pending)).toBe(false);
-    });
-});
-
-describe('hasPathologySlideEvents', () => {
-    it('finds PATHOLOGY SLIDES events', () => {
-        expect(hasPathologySlideEvents([SEQUENCING])).toBe(false);
-        expect(hasPathologySlideEvents([SEQUENCING, slide({})])).toBe(true);
     });
 });

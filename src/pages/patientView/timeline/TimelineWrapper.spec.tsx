@@ -11,24 +11,16 @@ import { ClinicalEvent } from 'cbioportal-ts-api-client';
 import SampleManager from 'pages/patientView/SampleManager';
 import PatientViewMutationsDataStore from '../mutation/PatientViewMutationsDataStore';
 import TimelineWrapper from './TimelineWrapper';
+import { ClinicalEventTypeExtension } from './clinicalEventTypeExtension';
 
-const mockTimeline = jest.fn(
-    (_props: { store: TimelineStore; onClickDownload: () => void }) => null
-);
-const mockDownload = jest.fn();
+const mockTimeline = jest.fn((_props: { store: TimelineStore }) => null);
 
 jest.mock('cbioportal-clinical-timeline', () => ({
     ...jest.requireActual('cbioportal-clinical-timeline'),
-    Timeline: (props: { store: TimelineStore; onClickDownload: () => void }) =>
-        mockTimeline(props),
-}));
-
-jest.mock('./timelineDataUtils', () => ({
-    downloadZippedTracks: (events: ClinicalEvent[]) => mockDownload(events),
+    Timeline: (props: { store: TimelineStore }) => mockTimeline(props),
 }));
 
 const SAMPLE = 'PATIENT-1-S1';
-const LINKOUT = '/patient/wsiHESlides?studyId=study_1&caseId=PATIENT-1';
 
 function event(
     eventType: string,
@@ -47,18 +39,27 @@ function event(
 }
 
 const DATA = [
-    event('PATHOLOGY SLIDES', 920, {
-        SAMPLE_ID: SAMPLE,
-        SUBTYPE: 'H&E',
-        MATCH_LEVEL: 'BLOCK',
-        IMAGE_COUNT: '1',
-        TOTAL_IMAGE_COUNT: '1',
-        LINKOUT,
-    }),
+    event('Status', 5, { STATUS: 'Alive' }),
+    event('Imaging', 920, { SUBTYPE: 'CT', SAMPLE_ID: SAMPLE }),
     event('Sequencing', 962, { SAMPLE_ID: SAMPLE }),
 ];
 
-function renderWrapper(showPathologySlides: boolean) {
+const renderTooltip = () => null;
+const trackEventConfig = jest.fn(() => ({
+    trackTypeMatch: /^IMAGING$/i,
+    configureTrack: (track: TimelineTrackSpecification) => {
+        (track.tracks || []).forEach(t => (t.renderTooltip = renderTooltip));
+    },
+}));
+
+const IMAGING: ClinicalEventTypeExtension = {
+    eventType: 'Imaging',
+    sortOrder: { label: 'Imaging', after: 'Sequencing' },
+    trackStructure: ['SUBTYPE'],
+    trackEventConfig,
+};
+
+function renderTracks(extensions?: ClinicalEventTypeExtension[]) {
     render(
         <TimelineWrapper
             dataStore={{} as PatientViewMutationsDataStore}
@@ -72,55 +73,39 @@ function renderWrapper(showPathologySlides: boolean) {
             width={1000}
             samples={[]}
             mutationProfileId="study_1_mutations"
-            pathologySlides={
-                showPathologySlides
-                    ? { studyId: 'study_1', patientId: 'PATIENT-1' }
-                    : undefined
-            }
+            eventTypeExtensions={extensions}
         />
     );
     const props =
         mockTimeline.mock.calls[mockTimeline.mock.calls.length - 1][0];
-    const slideTrack = props.store.data
-        .map(d => d.track)
-        .find(t => t.type === 'H&E') as TimelineTrackSpecification;
-    return { props, slideTrack };
+    return props.store.data.map(d => d.track);
 }
 
-function linkouts(events: ClinicalEvent[]) {
-    return events
-        .filter(e => e.eventType === 'PATHOLOGY SLIDES')
-        .map(e => e.attributes.find(a => a.key === 'LINKOUT')?.value);
-}
-
-describe('TimelineWrapper pathology slides', () => {
+describe('TimelineWrapper event type extensions', () => {
     beforeEach(() => {
         mockTimeline.mockClear();
-        mockDownload.mockClear();
+        trackEventConfig.mockClear();
     });
 
-    it('draws linked slide events when the Pathology Slides tab is shown', () => {
-        const { props, slideTrack } = renderWrapper(true);
+    it("places, splits and renders an extension's track", () => {
+        const tracks = renderTracks([IMAGING]);
+        const types = tracks.map(t => t.type);
 
-        expect(slideTrack.renderTooltip).toBeDefined();
-        expect(slideTrack.items[0].event.attributes).toContainEqual({
-            key: 'LINKOUT',
-            value: LINKOUT,
-        });
-        props.onClickDownload();
-        expect(linkouts(mockDownload.mock.calls[0][0])).toEqual([LINKOUT]);
+        expect(types.indexOf('IMAGING')).toBe(types.indexOf('SEQUENCING') + 1);
+        const ct = tracks.find(t => t.type === 'CT')!;
+        expect(ct.renderTooltip).toBe(renderTooltip);
+        expect(trackEventConfig).toHaveBeenCalledWith(
+            expect.objectContaining({ label: { [SAMPLE]: '1' } }),
+            DATA
+        );
     });
 
-    it('draws a generic track without links when the tab is not shown', () => {
-        const { props, slideTrack } = renderWrapper(false);
+    it('draws the generic track without extensions', () => {
+        const tracks = renderTracks();
 
-        expect(slideTrack.renderTooltip).toBeUndefined();
-        expect(
-            slideTrack.items[0].event.attributes.map(a => a.key)
-        ).not.toContain('LINKOUT');
-        props.onClickDownload();
-        expect(linkouts(mockDownload.mock.calls[0][0])).toEqual([undefined]);
-        // The page's events are left as they are.
-        expect(linkouts(DATA)).toEqual([LINKOUT]);
+        expect(tracks.find(t => t.type === 'CT')).toBeUndefined();
+        expect(tracks.find(t => t.type === 'IMAGING')!.renderTooltip).toBe(
+            undefined
+        );
     });
 });

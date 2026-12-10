@@ -97,7 +97,7 @@ export function getSpecimenCollectionDayMap(
         // should probably have some config to allow people to choose what
         // timeline tracks get labels
         const specimenEvents = events.filter((e: ClinicalEvent) => {
-            return /SPECIMEN|Sample Acquisition|sample_acquisition/i.test(
+            return /SPECIMEN|Sample Acquisition|sample_acquisition'/i.test(
                 e.eventType
             );
         });
@@ -114,16 +114,7 @@ export function getSpecimenCollectionDayMap(
                     );
                 }
             );
-            // A sample with several specimen events keeps its earliest
-            // day, whatever the event order.
-            const current = sampleIdAttr
-                ? collectionDayMap.get(sampleIdAttr.value)
-                : undefined;
-            if (
-                sampleIdAttr &&
-                (current === undefined ||
-                    event.startNumberOfDaysSinceDiagnosis < current)
-            ) {
+            if (sampleIdAttr) {
                 collectionDayMap.set(
                     sampleIdAttr.value,
                     event.startNumberOfDaysSinceDiagnosis

@@ -12,7 +12,6 @@ import PatientViewPathwayMapper from 'pages/patientView/pathwayMapper/PatientVie
 import ClinicalInformationPatientTable from 'pages/patientView/clinicalInformation/ClinicalInformationPatientTable';
 import ClinicalInformationSamples from 'pages/patientView/clinicalInformation/ClinicalInformationSamplesTable';
 import ClinicalEventsTables from 'pages/patientView/timeline/ClinicalEventsTables';
-import { timelineShowsPathologySlides } from 'pages/patientView/timeline/pathologySlidesTimeline';
 import ResourcesTab, {
     RESOURCES_TAB_NAME,
 } from 'pages/patientView/resources/ResourcesTab';
@@ -48,6 +47,7 @@ import PatientWsiSlidesTab from 'pages/patientView/PatientWsiSlidesTab';
 import { capWsiViewerHeight } from 'cbioportal-wsi-viewer';
 import { PatientViewPageTabs } from './PatientViewPageTabIds';
 import { WsiPatientClinicalData } from 'shared/components/wsiViewer/wsiClinicalRows';
+import { pathologySlidesEventTypeExtension } from 'shared/components/wsiViewer/pathologySlidesTimeline';
 import { PatientViewPageStore } from './clinicalInformation/PatientViewPageStore';
 import ImmuneSignatureTab from './immuneSignature/ImmuneSignatureTab';
 
@@ -166,38 +166,34 @@ export function tabs(
 ) {
     const tabs: JSX.Element[] = [];
     const tileServerUrl = getServerConfig().wsi_tile_server_url;
-    const clinicalEvents = pageComponent.patientViewPageStore.clinicalEvents;
-    const timelinePathologySlides = clinicalEvents.isComplete
-        ? timelineShowsPathologySlides(clinicalEvents.result, {
-              configured: !!tileServerUrl,
-              pending:
-                  !!tileServerUrl &&
-                  pageComponent.patientViewPageStore.hasPathologySlides
-                      .isPending,
-              shown: pageComponent.shouldShowPathologySlides,
-          })
-        : undefined;
-    // Set only when the slide events link to the shown Pathology Slides tab.
-    const pathologySlidesPatient = timelinePathologySlides
-        ? {
-              studyId: pageComponent.patientViewPageStore.studyId,
-              patientId: pageComponent.patientViewPageStore.patientId,
-          }
+    const showPathologySlides = !!(
+        tileServerUrl && pageComponent.shouldShowPathologySlides
+    );
+    // With the Pathology Slides tab, its slide events link to it from the
+    // timeline and the Clinical Data tab.
+    const eventTypeExtensions = showPathologySlides
+        ? [
+              pathologySlidesEventTypeExtension(
+                  {
+                      studyId: pageComponent.patientViewPageStore.studyId,
+                      patientId: pageComponent.patientViewPageStore.patientId,
+                  },
+                  pageComponent.patientViewPageStore.sampleIds
+              ),
+          ]
         : undefined;
     tabs.push(
         <MSKTab key={0} id={PatientViewPageTabs.Summary} linkText="Summary">
             <LoadingIndicator
                 isLoading={
-                    clinicalEvents.isPending ||
-                    (clinicalEvents.isComplete &&
-                        timelinePathologySlides === undefined)
+                    pageComponent.patientViewPageStore.clinicalEvents.isPending
                 }
             />
 
             {!!sampleManager &&
-                clinicalEvents.isComplete &&
-                clinicalEvents.result.length > 0 &&
-                timelinePathologySlides !== undefined && (
+                pageComponent.patientViewPageStore.clinicalEvents.isComplete &&
+                pageComponent.patientViewPageStore.clinicalEvents.result
+                    .length > 0 && (
                     <div>
                         <div
                             style={{
@@ -206,6 +202,10 @@ export function tabs(
                             }}
                         >
                             <TimelineWrapper
+                                // The timeline reads its extensions when it
+                                // mounts; the slides tab can be decided later.
+                                key={showPathologySlides ? 'slides' : 'events'}
+                                eventTypeExtensions={eventTypeExtensions}
                                 dataStore={
                                     pageComponent.patientViewMutationDataStore
                                 }
@@ -218,7 +218,6 @@ export function tabs(
                                     pageComponent.patientViewPageStore
                                         .clinicalEvents.result
                                 }
-                                pathologySlides={pathologySlidesPatient}
                                 sampleManager={sampleManager}
                                 width={WindowStore.size.width}
                                 samples={
@@ -666,14 +665,13 @@ export function tabs(
                     clinicalEvents={
                         pageComponent.patientViewPageStore.clinicalEvents.result
                     }
-                    pathologySlides={pathologySlidesPatient}
-                    sampleIds={pageComponent.patientViewPageStore.sampleIds}
+                    eventTypeExtensions={eventTypeExtensions}
                 />
             )}
         </MSKTab>
     );
 
-    if (tileServerUrl && pageComponent.shouldShowPathologySlides) {
+    if (tileServerUrl && showPathologySlides) {
         tabs.push(
             <MSKTab
                 key={6}
@@ -694,12 +692,12 @@ export function tabs(
                         WindowStore.size.height - 220,
                         WindowStore.size.width
                     )}
-                    clinicalEvents={
-                        pageComponent.patientViewPageStore.clinicalEvents.result
-                    }
                     hidden={
                         urlWrapper.activeTabId !==
                         PatientViewPageTabs.WSIHESlides
+                    }
+                    clinicalEvents={
+                        pageComponent.patientViewPageStore.clinicalEvents.result
                     }
                     clinicalData={wsiPatientClinicalData(
                         pageComponent.patientViewPageStore
