@@ -1483,27 +1483,54 @@ export class EmbeddingsPanel extends React.Component<
     // Treated like a local selection's remainder, so the shared
     // highlight/filter toggle governs the page-wide selection too.
     @computed private get storeExcludedKeys(): Set<string> {
-        const selectedPatientIds = this.selectedPatientIds;
-        if (selectedPatientIds.length === 0) {
+        const isInPageSelection = this.pageSelectionMatcher;
+        if (!isInPageSelection) {
             return new Set<string>();
         }
-        const selectedPatientSet = new Set(selectedPatientIds);
         const keys = new Set<string>();
         this.rawPlotData.forEach(point => {
-            if (point.isInCohort === false) {
+            if (point.isInCohort === false || isInPageSelection(point)) {
                 return;
             }
-            const hasPatientId = Boolean(point.patientId);
-            const isSelected =
-                hasPatientId && selectedPatientSet.has(point.patientId!);
-            if (!isSelected) {
-                const key = point.sampleId || point.patientId;
-                if (key) {
-                    keys.add(key);
-                }
+            const key = point.sampleId || point.patientId;
+            if (key) {
+                keys.add(key);
             }
         });
         return keys;
+    }
+
+    /**
+     * Whether a point is in the cohort the page's own filters leave, or
+     * undefined while there is no such cohort to test against. A sample map
+     * matches by sample: another sample of a selected patient, such as one
+     * of a cancer type the page filtered out, is not in the selection.
+     */
+    @computed private get pageSelectionMatcher():
+        | ((point: EmbeddingPlotPoint) => boolean)
+        | undefined {
+        if (!this.isTabActive) {
+            return undefined;
+        }
+        if (this.selectedEmbedding?.data.embedding_type === 'samples') {
+            const selectedSamples = this.store.selectedSamples?.result;
+            if (!selectedSamples || selectedSamples.length === 0) {
+                return undefined;
+            }
+            const keys = new Set(selectedSamples.map(s => s.uniqueSampleKey));
+            return point =>
+                !!point.uniqueSampleKey && keys.has(point.uniqueSampleKey);
+        }
+        const selectedPatients = this.store.selectedPatients;
+        if (!selectedPatients || selectedPatients.length === 0) {
+            return undefined;
+        }
+        const keys = new Set(
+            selectedPatients.map(p => `${p.studyId}:${p.patientId}`)
+        );
+        return point =>
+            !!point.patientId &&
+            keys.has(`${point.studyId}:${point.patientId}`);
     }
 
     // Everything left out by any active selection, local or page-wide.
@@ -2297,7 +2324,12 @@ export class EmbeddingsPanel extends React.Component<
         if (points.length === 0 || !this.selectedEmbedding) {
             return [];
         }
-        const allSamples = this.store.samples.result || [];
+        // Only the samples the page's filters leave: a patient map's point
+        // stands for all of a patient's samples, filtered out ones included.
+        const allSamples =
+            this.store.selectedSamples?.result ||
+            this.store.samples.result ||
+            [];
         if (this.selectedEmbedding.data.embedding_type === 'samples') {
             // By uniqueSampleKey, not sampleId: an id is only unique within
             // a study, so matching on it alone pulls in same-named samples
@@ -2475,7 +2507,9 @@ export class EmbeddingsPanel extends React.Component<
                 return;
             }
             const key = p.sampleId || p.patientId;
-            if (key) {
+            // Points the page's filters leave out stay pickable in highlight
+            // mode, but a comparison or filter must not pick them up.
+            if (key && !this.storeExcludedKeys.has(key)) {
                 keys.add(key);
             }
         });

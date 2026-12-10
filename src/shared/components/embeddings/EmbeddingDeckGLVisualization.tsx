@@ -586,7 +586,7 @@ export class EmbeddingDeckGLVisualization extends React.Component<
             // Remove duplicates (in case same point picked multiple times)
             const uniquePoints = Array.from(
                 new Map(
-                    selectedPoints.map(p => [p.patientId || p.sampleId, p])
+                    selectedPoints.map(p => [p.sampleId || p.patientId, p])
                 ).values()
             );
 
