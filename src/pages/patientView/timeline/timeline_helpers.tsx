@@ -293,15 +293,9 @@ export function configureGenieTimeline(baseConfig: ITimelineConfig) {
     return baseConfig;
 }
 
-/**
- * @param extensions event types the page draws itself (see
- * ClinicalEventTypeExtension), with `events` passed to their renderers.
- */
 export function buildBaseConfig(
     sampleManager: SampleManager,
-    caseMetaData: ISampleMetaDeta,
-    extensions: ClinicalEventTypeExtension[] = [],
-    events: ClinicalEvent[] = []
+    caseMetaData: ISampleMetaDeta
 ) {
     let baseConfig: ITimelineConfig = {
         sortOrder: [
@@ -588,24 +582,41 @@ export function buildBaseConfig(
         ],
     };
 
+    return baseConfig;
+}
+
+/**
+ * Adds event types the page draws itself (see ClinicalEventTypeExtension) to
+ * a timeline config, with `events` passed to their renderers. Apply it after
+ * any portal-specific config, which can replace the sort order and track
+ * structures.
+ */
+export function applyEventTypeExtensions(
+    baseConfig: ITimelineConfig,
+    extensions: ClinicalEventTypeExtension[],
+    caseMetaData: ISampleMetaDeta,
+    events: ClinicalEvent[]
+) {
+    const sortOrder = (baseConfig.sortOrder = baseConfig.sortOrder || []);
+    const trackStructures = (baseConfig.trackStructures =
+        baseConfig.trackStructures || []);
+    const renderers = (baseConfig.trackEventRenderers =
+        baseConfig.trackEventRenderers || []);
     extensions.forEach(extension => {
         if (extension.sortOrder) {
             const { label, after } = extension.sortOrder;
-            const order = baseConfig.sortOrder!;
-            const at = order.indexOf(after);
-            order.splice(at < 0 ? order.length : at + 1, 0, label);
+            const at = sortOrder.indexOf(after);
+            sortOrder.splice(at < 0 ? sortOrder.length : at + 1, 0, label);
         }
         if (extension.trackStructure) {
-            baseConfig.trackStructures!.push([
+            trackStructures.push([
                 extension.eventType.toUpperCase(),
                 ...extension.trackStructure,
             ]);
         }
         if (extension.trackEventConfig) {
             // Ahead of the generic renderers, so the extension's wins.
-            baseConfig.trackEventRenderers!.unshift(
-                extension.trackEventConfig(caseMetaData, events)
-            );
+            renderers.unshift(extension.trackEventConfig(caseMetaData, events));
         }
     });
 

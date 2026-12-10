@@ -100,6 +100,19 @@ describe('TimelineWrapper event type extensions', () => {
         );
     });
 
+    it('keeps the position and rows on a GENIE BPC page, whose config replaces the defaults', () => {
+        window.history.pushState({}, '', '/patient?studyId=genie_bpc_test');
+        try {
+            const types = renderTracks([IMAGING]).map(t => t.type);
+            expect(types.indexOf('IMAGING')).toBe(
+                types.indexOf('SEQUENCING') + 1
+            );
+            expect(types).toContain('CT');
+        } finally {
+            window.history.pushState({}, '', '/');
+        }
+    });
+
     it('draws the generic track without extensions', () => {
         const tracks = renderTracks();
 

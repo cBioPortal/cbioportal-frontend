@@ -17,6 +17,7 @@ import {
 import { ClinicalEvent } from 'cbioportal-ts-api-client';
 import SampleManager from 'pages/patientView/SampleManager';
 import {
+    applyEventTypeExtensions,
     buildBaseConfig,
     configureGenieTimeline,
     configureHtanOhsuTimeline,
@@ -79,9 +80,7 @@ const TimelineWrapper: React.FunctionComponent<ITimelineProps> = observer(
 
             const baseConfig: ITimelineConfig = buildBaseConfig(
                 sampleManager,
-                caseMetaData,
-                eventTypeExtensions,
-                data
+                caseMetaData
             );
 
             if (isGenieBpcStudy) {
@@ -118,6 +117,13 @@ const TimelineWrapper: React.FunctionComponent<ITimelineProps> = observer(
             if (isToxicityPortal) {
                 configureTimelineToxicityColors(baseConfig);
             }
+
+            applyEventTypeExtensions(
+                baseConfig,
+                eventTypeExtensions || [],
+                caseMetaData,
+                data
+            );
 
             const trackSpecifications = sortTracks(baseConfig, data);
 

@@ -13,6 +13,7 @@ import {
 import { ClinicalEvent } from 'cbioportal-ts-api-client';
 import SampleManager from 'pages/patientView/SampleManager';
 import {
+    applyEventTypeExtensions,
     buildBaseConfig,
     sortTracks,
 } from 'pages/patientView/timeline/timeline_helpers';
@@ -135,10 +136,10 @@ const SEQUENCING = event('Sequencing', 962, { SAMPLE_ID: SAMPLE });
 
 function configuredTracks(slides: ClinicalEvent[]) {
     const data = [...slides, SEQUENCING];
-    const config = buildBaseConfig(
-        {} as SampleManager,
-        CASE_META,
+    const config = applyEventTypeExtensions(
+        buildBaseConfig({} as SampleManager, CASE_META),
         [pathologySlidesEventTypeExtension(PATIENT, [SAMPLE, OTHER_SAMPLE])],
+        CASE_META,
         data
     );
     const tracks = sortTracks(config, data);
