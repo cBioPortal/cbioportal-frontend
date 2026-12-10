@@ -547,6 +547,7 @@ test.describe('hide download controls feature', () => {
             'Tissue Image',
             'Pathology Slide',
             'Patient Notes',
+            'Fusion Viewer Beta!',
         ];
         let page: Page;
 
@@ -620,6 +621,16 @@ test.describe('hide download controls feature', () => {
                     .locator('.tabAnchor_openResource_PATIENT_NOTES')
                     .click();
                 await expectResourceViewer(page);
+                await globalCheck(page);
+            });
+        });
+        test.describe('fusion viewer tab', () => {
+            test('global check for icon and occurrence of "Download" as a word', async () => {
+                await page.locator('.tabAnchor_fusionViewer').click();
+                await page
+                    .locator('[data-testid=fusion-sample]')
+                    .first()
+                    .waitFor({ state: 'attached' });
                 await globalCheck(page);
             });
         });
