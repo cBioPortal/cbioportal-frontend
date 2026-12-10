@@ -353,6 +353,8 @@ export type Issue = {
     suggestion?: string;
     /** The gene or variant the issue is about, as written in the query. */
     term?: string;
+    /** The gene track the issue belongs to, when the term is not itself the gene. */
+    gene?: string;
 };
 
 export function schemaIssues(

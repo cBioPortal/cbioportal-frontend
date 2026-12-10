@@ -203,5 +203,31 @@
         "end": 164
       }
     ]
+  },
+  "JAK2": {
+    "transcriptId": "ENST00000381652",
+    "domains": [
+      {
+        "accession": "PF00017",
+        "name": "SH2",
+        "description": "SH2 domain",
+        "start": 401,
+        "end": 481
+      },
+      {
+        "accession": "PF07714",
+        "name": "Pkinase_Tyr",
+        "description": "Protein tyrosine kinase",
+        "start": 546,
+        "end": 805
+      },
+      {
+        "accession": "PF07714",
+        "name": "Pkinase_Tyr",
+        "description": "Protein tyrosine kinase",
+        "start": 849,
+        "end": 1120
+      }
+    ]
   }
 }

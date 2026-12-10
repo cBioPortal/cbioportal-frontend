@@ -26,6 +26,7 @@ import {
 } from './dsl/index.js';
 import { resolveOqlModel } from '../models.js';
 import { resolveGenes } from './service/genes.js';
+import { domainKey } from './service/domains.js';
 import {
     OutputMode,
     REJECT_TOOL,
@@ -148,27 +149,42 @@ function forModel(errors: Issue[], toolName: string): Issue[] {
     );
 }
 
+/** Domain names sent back with the gene's domain list, keyed by gene and normalized name. */
+type DomainsShown = Map<string, { gene: string; term: string }>;
+
+const shownKey = (gene: string | undefined, term: string | undefined) =>
+    `${gene ?? ''}|${domainKey(term ?? '')}`;
+
 /**
  * Warns when the model picked a domain from a gene's list because the request's own name did not
  * match one, so the user can see the request's name next to the domain used.
  */
 function domainChoiceWarnings(
     warnings: Issue[],
-    domainsShown: Set<string>
+    domainsShown: DomainsShown
 ): Issue[] {
-    const asked = [...domainsShown].map(k => k.split('|')[0]);
-    if (!asked.length) return [];
-    return warnings
-        .filter(w => w.code === 'DOMAIN_MAPPED' && !asked.includes(w.term!))
-        .map(w => ({
-            code: 'DOMAIN_CHOSEN',
-            path: w.path,
-            message: `the request's "${asked.join(
-                '", "'
-            )}" is not a Pfam domain name of the gene; the model chose ${
-                w.message
-            }. Please check this is the domain you mean`,
-        }));
+    return warnings.flatMap(w => {
+        if (w.code !== 'DOMAIN_MAPPED') return [];
+        if (domainsShown.has(shownKey(w.gene, w.term))) return [];
+        const asked = [...domainsShown.values()]
+            .filter(d => d.gene === w.gene)
+            .map(d => d.term);
+        if (!asked.length) return [];
+        return [
+            {
+                code: 'DOMAIN_CHOSEN',
+                path: w.path,
+                gene: w.gene,
+                message: `the request's "${asked.join(
+                    '", "'
+                )}" does not name exactly one Pfam domain of ${
+                    w.gene
+                }; the model chose ${
+                    w.message
+                }. Please check this is the domain you mean`,
+            },
+        ];
+    });
 }
 
 /** Shown when the model ends without a query or a rejection of its own. */
@@ -262,7 +278,7 @@ async function check(
     mode: OutputMode,
     args: any,
     input: TranslateInput,
-    domainsShown: Set<string>
+    domainsShown: DomainsShown
 ): Promise<Checked> {
     let candidate: unknown =
         mode === 'dsl' ? residuesAsPositions(args?.query) : args?.query;
@@ -294,17 +310,25 @@ async function check(
         return { kind: 'repairable', errors: implausible, dsl: candidate };
     // An unmatched domain goes back once with the gene's domain list; named again, the gene
     // does not have it.
-    const domainKey = (e: Issue) => `${e.term}|${e.message}`;
     const unknownDomains = v.errors.filter(e => e.code === 'DOMAIN_UNKNOWN');
     const repeatedDomains = unknownDomains.filter(e =>
-        domainsShown.has(domainKey(e))
+        domainsShown.has(shownKey(e.gene, e.term))
     );
-    unknownDomains.forEach(e => domainsShown.add(domainKey(e)));
+    for (const e of unknownDomains)
+        if (!domainsShown.has(shownKey(e.gene, e.term)))
+            domainsShown.set(shownKey(e.gene, e.term), {
+                gene: e.gene ?? '',
+                term: e.term ?? '',
+            });
+    // A missing or ambiguous kinase domain is about the gene, not the model's wording, so it is
+    // never the model's to repair.
     const requestErrors = [
         ...v.errors.filter(
             e =>
                 USER_ERROR_CODES.has(e.code) &&
-                writtenByUser(e.term, input.prompt)
+                (e.code === 'DOMAIN_ABSENT' ||
+                    e.code === 'DOMAIN_AMBIGUOUS' ||
+                    writtenByUser(e.term, input.prompt))
         ),
         ...repeatedDomains,
     ];
@@ -568,7 +592,7 @@ export async function translate(
         usage,
     });
     let copyCountApproximated = false;
-    const domainsShown = new Set<string>();
+    const domainsShown: DomainsShown = new Map();
 
     for (let submits = 0; submits < MAX_SUBMITS; submits++) {
         const response = await generateText({

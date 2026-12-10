@@ -1,5 +1,5 @@
 import { cached } from './cache.js';
-import { GENOME_NEXUS_URL, getJson } from './upstream.js';
+import { GENOME_NEXUS_URL, getJson, UpstreamError } from './upstream.js';
 
 /** One copy of a Pfam domain on a protein, in residues. */
 export type PfamDomain = {
@@ -70,7 +70,10 @@ export function canonicalDomains(gene: string): Promise<DomainTable | null> {
             `${GENOME_NEXUS_URL}/ensembl/canonical-transcript/hgnc/${encodeURIComponent(
                 gene
             )}?isoformOverrideSource=mskcc`
-        ).catch(() => null);
+        ).catch(e => {
+            if (e instanceof UpstreamError && e.status === 404) return null;
+            throw e;
+        });
         if (!t) return null;
         const ranges = t.pfamDomains ?? [];
         const entries = await pfamEntries([
@@ -131,6 +134,26 @@ export function lacksKinase(table: DomainTable, query: string): boolean {
     );
 }
 
+/**
+ * True when the request names a kinase domain, or resolves to one, and the protein has several,
+ * as the JAK kinases do: Pfam calls both the kinase and the pseudokinase domain Pkinase_Tyr, so it
+ * cannot say which one is meant.
+ */
+export function severalKinases(
+    table: DomainTable,
+    query: string,
+    copies: PfamDomain[] | null
+): boolean {
+    const kinases = table.domains.filter(d => KINASE_FAMILIES.has(d.accession));
+    if (kinases.length < 2) return false;
+    return (
+        KINASE_WORDS.has(requested(query)) ||
+        (!!copies &&
+            copies.length > 1 &&
+            copies.every(d => KINASE_FAMILIES.has(d.accession)))
+    );
+}
+
 /** The copies of one Pfam family, or null when there is not exactly one family. */
 function oneFamily(domains: PfamDomain[]): PfamDomain[] | null {
     const families = new Set(domains.map(d => d.accession));
@@ -140,7 +163,8 @@ function oneFamily(domains: PfamDomain[]): PfamDomain[] | null {
 /**
  * The domain copies a request names on this protein: a Pfam accession, a Pfam name, "kinase", or a
  * phrase found word for word in exactly one family's description or name ("DNA-binding" finds "P53
- * DNA-binding domain"). Null when nothing matches or several families do.
+ * DNA-binding domain"). Null when nothing matches, several families do, or a kinase word matches
+ * several kinase domains.
  */
 export function matchDomain(
     table: DomainTable,
@@ -156,10 +180,12 @@ export function matchDomain(
     if (byName.length) return oneFamily(byName);
     const phrase = requested(q);
     if (!phrase) return null;
-    if (KINASE_WORDS.has(phrase))
-        return oneFamily(
-            table.domains.filter(d => KINASE_FAMILIES.has(d.accession))
+    if (KINASE_WORDS.has(phrase)) {
+        const kinases = table.domains.filter(d =>
+            KINASE_FAMILIES.has(d.accession)
         );
+        return kinases.length === 1 ? kinases : null;
+    }
     return oneFamily(
         table.domains.filter(
             d =>
@@ -167,6 +193,11 @@ export function matchDomain(
                 words(d.name).includes(` ${phrase} `)
         )
     );
+}
+
+/** A domain name compared case- and punctuation-insensitively ("DNA-binding" = "dna binding"). */
+export function domainKey(domain: string): string {
+    return words(domain).trim();
 }
 
 /** The gene's domains as one line per family, for an error message. */

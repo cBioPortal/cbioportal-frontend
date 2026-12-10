@@ -11,6 +11,7 @@ import {
     lacksKinase,
     listDomains,
     matchDomain,
+    severalKinases,
 } from './domains.js';
 import { resolveGenes } from './genes.js';
 import { studyDataTypes } from './studies.js';
@@ -42,6 +43,7 @@ export const USER_ERROR_CODES = new Set([
     'EXON_UNKNOWN',
     'EXON_NONCODING',
     'DOMAIN_ABSENT',
+    'DOMAIN_AMBIGUOUS',
     'STUDY_UNKNOWN',
 ]);
 
@@ -288,6 +290,7 @@ export async function validateQuery(
                 errors.push({
                     code: 'DOMAIN_ABSENT',
                     term: mod.domain,
+                    gene: track.gene,
                     path,
                     message: `${track.gene} has no kinase domain on ${
                         table.transcriptId
@@ -296,10 +299,25 @@ export async function validateQuery(
                 return;
             }
             const copies = matchDomain(table, mod.domain);
+            if (severalKinases(table, mod.domain, copies)) {
+                errors.push({
+                    code: 'DOMAIN_AMBIGUOUS',
+                    term: mod.domain,
+                    gene: track.gene,
+                    path,
+                    message: `${track.gene} has several kinase domains on ${
+                        table.transcriptId
+                    } that Pfam does not tell apart, so give residues instead. Its domains are ${listDomains(
+                        table
+                    )}`,
+                });
+                return;
+            }
             if (!copies) {
                 errors.push({
                     code: 'DOMAIN_UNKNOWN',
                     term: mod.domain,
+                    gene: track.gene,
                     path,
                     message: table.domains.length
                         ? `"${
@@ -321,6 +339,7 @@ export async function validateQuery(
             warnings.push({
                 code: 'DOMAIN_MAPPED',
                 term: mod.domain,
+                gene: track.gene,
                 path,
                 message: `${track.gene} ${
                     /^PF\d{5}$/i.test(mod.domain) ? '' : `${mod.domain} `

@@ -1,5 +1,12 @@
 import fixtures from './domain-fixtures.json';
-import { DomainTable, listDomains, matchDomain } from './domains.js';
+import {
+    DomainTable,
+    canonicalDomains,
+    domainKey,
+    listDomains,
+    matchDomain,
+    severalKinases,
+} from './domains.js';
 
 // Pfam domains of the MSKCC canonical transcripts, as Genome Nexus returns them.
 const tables = fixtures as Record<string, DomainTable>;
@@ -46,6 +53,49 @@ describe('matchDomain', () => {
         expect(ranges('KRAS', 'kinase')).toBeNull();
         expect(ranges('EGFR', 'PF00454')).toBeNull();
     });
+
+    it('does not pick between two kinase domains', () => {
+        // JAK2's JH2 pseudokinase (546-805) and JH1 kinase (849-1120) are both Pkinase_Tyr.
+        expect(ranges('JAK2', 'kinase')).toBeNull();
+        expect(ranges('JAK2', 'tyrosine kinase domain')).toBeNull();
+    });
+
+    it('returns every copy for an accession', () => {
+        expect(ranges('JAK2', 'PF07714')).toEqual([
+            [546, 805],
+            [849, 1120],
+        ]);
+    });
+});
+
+describe('severalKinases', () => {
+    it('flags a kinase domain that has several copies', () => {
+        expect(severalKinases(tables.JAK2, 'kinase', null)).toBe(true);
+        expect(
+            severalKinases(
+                tables.JAK2,
+                'PF07714',
+                matchDomain(tables.JAK2, 'PF07714')
+            )
+        ).toBe(true);
+        expect(
+            severalKinases(tables.JAK2, 'SH2', matchDomain(tables.JAK2, 'SH2'))
+        ).toBe(false);
+        expect(
+            severalKinases(
+                tables.EGFR,
+                'kinase',
+                matchDomain(tables.EGFR, 'kinase')
+            )
+        ).toBe(false);
+    });
+});
+
+describe('domainKey', () => {
+    it('ignores case and punctuation', () => {
+        expect(domainKey('DNA-binding')).toBe(domainKey('dna binding '));
+        expect(domainKey('Kinase')).toBe(domainKey('kinase'));
+    });
 });
 
 describe('listDomains', () => {
@@ -56,5 +106,66 @@ describe('listDomains', () => {
                 'PF14843 GF_recep_IV (Growth factor receptor domain IV): 505-636; ' +
                 'PF07714 Pkinase_Tyr (Protein tyrosine kinase): 713-965'
         );
+    });
+});
+
+describe('canonicalDomains', () => {
+    const realFetch = global.fetch;
+    afterEach(() => {
+        global.fetch = realFetch;
+    });
+    const respond = (status: number, body: unknown) =>
+        Promise.resolve({
+            ok: status < 400,
+            status,
+            json: async () => body,
+            text: async () => JSON.stringify(body),
+        } as Response);
+
+    it('returns null for a gene Genome Nexus does not know', async () => {
+        global.fetch = jest.fn(() => respond(404, { message: 'not found' }));
+        await expect(canonicalDomains('NOTAGENE1')).resolves.toBeNull();
+    });
+
+    it('does not cache a Genome Nexus outage', async () => {
+        const fetch = jest
+            .fn()
+            .mockImplementationOnce(() => respond(503, 'unavailable'))
+            .mockImplementationOnce(() =>
+                respond(200, {
+                    transcriptId: 'ENST1',
+                    pfamDomains: [
+                        {
+                            pfamDomainId: 'PF07714',
+                            pfamDomainStart: 10,
+                            pfamDomainEnd: 20,
+                        },
+                    ],
+                })
+            )
+            .mockImplementationOnce(() =>
+                respond(200, [
+                    {
+                        pfamAccession: 'PF07714',
+                        name: 'Pkinase_Tyr',
+                        description: 'Protein tyrosine kinase',
+                    },
+                ])
+            );
+        global.fetch = fetch;
+        await expect(canonicalDomains('OUTAGE1')).rejects.toThrow('503');
+        await expect(canonicalDomains('OUTAGE1')).resolves.toEqual({
+            transcriptId: 'ENST1',
+            domains: [
+                {
+                    accession: 'PF07714',
+                    name: 'Pkinase_Tyr',
+                    description: 'Protein tyrosine kinase',
+                    start: 10,
+                    end: 20,
+                },
+            ],
+        });
+        expect(fetch).toHaveBeenCalledTimes(3);
     });
 });
