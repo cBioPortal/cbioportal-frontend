@@ -3243,6 +3243,7 @@ export default class MrnaTabContent extends React.Component<
                             }
                         >
                             <input
+                                data-test="mrnaLogScaleCheckbox"
                                 type="checkbox"
                                 checked={this.useLog}
                                 disabled={!this.canRenderLog}
