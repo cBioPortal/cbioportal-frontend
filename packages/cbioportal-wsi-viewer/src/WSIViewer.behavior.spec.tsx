@@ -1779,11 +1779,21 @@ describe('WSIViewer — loadHierarchy', () => {
         expect(inst.viewerState.loading).toBe(false);
         expect(inst.viewerState.selectedSlide).toBeNull();
         expect(inst.viewerState.initialSlidePending).toBe(true);
+        // The pane shows its spinner, though no slide is selected yet.
+        const spinners = () =>
+            TestRenderer.create(inst.render()).root.findAll(
+                (node: any) =>
+                    node.props['data-testid'] === 'wsi-loading-spinner'
+            );
+        expect(spinners()).toHaveLength(1);
 
         frame!(0);
         await loaded;
         expect(inst.viewerState.initialSlidePending).toBe(false);
         expect(inst.viewerState.selectedSlide?.slide_key).toBe('A');
+        // The slide's own spinner, until its first tile, takes over.
+        expect(inst.viewerState.spinnerVisible).toBe(true);
+        expect(spinners()).toHaveLength(1);
     });
 
     it('shows an error when the lazy OpenSeadragon import fails', async () => {
