@@ -3,7 +3,6 @@ declare const styles: {
   readonly "categoryHeader": string;
   readonly "detail": string;
   readonly "detailHeader": string;
-  readonly "fa-toggle-on": string;
   readonly "layout": string;
   readonly "meta": string;
   readonly "selected": string;

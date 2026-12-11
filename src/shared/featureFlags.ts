@@ -1,5 +1,3 @@
-import { FeatureFlagStore } from './FeatureFlagStore';
-
 export enum FeatureFlagEnum {
     LEFT_TRUNCATION_ADJUSTMENT = 'LEFT_TRUNCATION_ADJUSTMENT',
     PATIENT_MRNA_TAB = 'patientMRNATab',
@@ -138,22 +136,17 @@ export function isFeatureFlagRelevantForStudies(
 }
 
 /**
- * Cheap, synchronous check for whether there's anything worth surfacing a
- * "you can enable features" affordance for. Ignores study-level access
+ * Cheap, synchronous check for whether there's any manageable feature flag to
+ * surface in the header modal affordance. Ignores study-level access
  * restrictions (that requires a network round trip) - a flag scoped to a
  * study the user can't see may cause an occasional false positive here.
  */
-export function hasEnableableFeatureFlags(
-    featureFlagStore: FeatureFlagStore,
+export function hasManageableFeatureFlags(
     appName: string | undefined | null
 ): boolean {
     return Object.values(FeatureFlagEnum).some(flag => {
         const { alwaysOn } = getFeatureFlagDisplayInfo(flag, appName);
-        return (
-            !alwaysOn &&
-            isFeatureFlagOptable(flag, appName) &&
-            !featureFlagStore.has(flag)
-        );
+        return !alwaysOn && isFeatureFlagOptable(flag, appName);
     });
 }
 

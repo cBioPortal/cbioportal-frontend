@@ -146,7 +146,7 @@ export default class FeatureFlagsModal extends React.Component<
             exampleUrl,
             alwaysOn,
         } = getFeatureFlagDisplayInfo(flag, appName);
-        const optable = isFeatureFlagOptable(flag, appName);
+        const optable = !alwaysOn && isFeatureFlagOptable(flag, appName);
 
         return (
             <div className={styles.detail}>
@@ -156,6 +156,7 @@ export default class FeatureFlagsModal extends React.Component<
                     </div>
                     {optable ? (
                         <button
+                            type="button"
                             className={styles.switchLabel}
                             onClick={() => this.toggle(flag, enabled)}
                         >
@@ -170,15 +171,7 @@ export default class FeatureFlagsModal extends React.Component<
                         </span>
                     )}
                 </div>
-                <p className={styles.subtext}>
-                    {description}
-                    {alwaysOn && optable && (
-                        <span>
-                            {' '}
-                            Already enabled by default for this portal.
-                        </span>
-                    )}
-                </p>
+                <p className={styles.subtext}>{description}</p>
                 {exampleUrl && (
                     <div className={styles.meta}>
                         <a href={exampleUrl}>See an example</a>
@@ -224,6 +217,7 @@ export default class FeatureFlagsModal extends React.Component<
 
     render() {
         const { featureFlagStore, onHide } = this.props;
+        const appName = getServerConfig().app_name;
         const groups = this.groupedVisibleItems;
         const selected = this.selectedItem;
         const isLoading = this.store.accessibleStudyIds.isPending;
@@ -267,6 +261,7 @@ export default class FeatureFlagsModal extends React.Component<
                                                 })}
                                             >
                                                 <button
+                                                    type="button"
                                                     className={
                                                         styles.sidebarButton
                                                     }
@@ -277,7 +272,11 @@ export default class FeatureFlagsModal extends React.Component<
                                                     <FontAwesome
                                                         name={
                                                             item.kind === 'flag'
-                                                                ? featureFlagStore.has(
+                                                                ? getFeatureFlagDisplayInfo(
+                                                                      item.flag,
+                                                                      appName
+                                                                  ).alwaysOn ||
+                                                                  featureFlagStore.has(
                                                                       item.flag
                                                                   )
                                                                     ? 'toggle-on'

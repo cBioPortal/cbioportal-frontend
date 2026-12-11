@@ -76,7 +76,7 @@
     cursor: pointer;
     color: #3786c2;
 
-    .fa-toggle-on {
+    :global(.fa-toggle-on) {
         color: #2c5987;
     }
 }

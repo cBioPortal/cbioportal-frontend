@@ -15,7 +15,7 @@ import { DataAccessTokensDropdown } from '../../shared/components/dataAccessToke
 import { getLoadConfig, getServerConfig } from 'config/config';
 import FontAwesome from 'react-fontawesome';
 import FeatureFlagsModal from '../../shared/components/featureFlags/FeatureFlagsModal';
-import { hasEnableableFeatureFlags } from '../../shared/featureFlags';
+import { hasManageableFeatureFlags } from '../../shared/featureFlags';
 import {
     RECENT_RELEASES,
     isRecentReleaseVisible,
@@ -103,10 +103,7 @@ export default class PortalHeader extends React.Component<
     private hasFeatureFlagsModalContent() {
         const appName = getServerConfig().app_name;
         return (
-            hasEnableableFeatureFlags(
-                this.props.appStore.featureFlagStore,
-                appName
-            ) ||
+            hasManageableFeatureFlags(appName) ||
             RECENT_RELEASES.some(release =>
                 isRecentReleaseVisible(release, appName)
             )
@@ -322,9 +319,11 @@ export default class PortalHeader extends React.Component<
                 </div>
                 <div id="rightHeaderContent">
                     <If condition={this.hasFeatureFlagsModalContent()}>
-                        <a
+                        <button
                             id="feature-flags-icon"
+                            type="button"
                             title="Experimental features available"
+                            aria-label="Experimental features"
                             onClick={() =>
                                 this.setState({
                                     featureFlagsModalOpen: true,
@@ -332,7 +331,7 @@ export default class PortalHeader extends React.Component<
                             }
                         >
                             <FontAwesome name="flask" />
-                        </a>
+                        </button>
                     </If>
                     <If condition={this.state.featureFlagsModalOpen}>
                         <FeatureFlagsModal
