@@ -29,6 +29,7 @@ import {
     remoteData,
     MobxPromise,
     stringListToIndexSet,
+    computeLogFloor,
 } from 'cbioportal-frontend-commons';
 import MobxPromiseCache from '../../../shared/lib/MobxPromiseCache';
 import { getSampleViewUrl, getStudySummaryUrl } from '../../../shared/api/urls';
@@ -273,7 +274,11 @@ export interface IScatterPlotData
 export interface IWaterfallPlotData
     extends IPlotSampleData,
         IValue1D,
-        IThreshold1D {}
+        IThreshold1D {
+    // Set by WaterfallPlot on a log scale, where `value` becomes the plotted
+    // position (see IBaseWaterfallPlotData).
+    untransformedValue?: number;
+}
 
 export interface IAxisLogScaleParams {
     label: string;
@@ -286,6 +291,12 @@ export interface IAxisLogScaleParams {
     // Function for back-transforming `number` transformed with fLogScale
     // function into its linear-scale representation
     fInvLogScale: (x: number, offset?: number) => number;
+
+    // Set when fLogScale draws values below a lower bound at that bound:
+    // transforms without the bound, giving a value's own log (-Infinity for
+    // zero). Used for values that aren't plotted data points, such as tooltip
+    // values and the waterfall plot's pivot.
+    fLogScaleUnbounded?: (x: number) => number;
 }
 
 export function isStringData(d: IAxisData): d is IStringAxisData {
@@ -2707,14 +2718,16 @@ function generalScatterPlotTooltip<D extends IPlotSampleData>(
 export function waterfallPlotTooltip(
     d: IWaterfallPlotData,
     studyIdToStudy: { [studyId: string]: CancerStudy },
-    coloringClinicalAttribute?: ClinicalAttribute
+    coloringClinicalAttribute?: ClinicalAttribute,
+    log?: IAxisLogScaleParams
 ) {
     return generalWaterfallPlotTooltip<IWaterfallPlotData>(
         d,
         studyIdToStudy,
         'value',
         'thresholdType',
-        coloringClinicalAttribute
+        coloringClinicalAttribute,
+        log
     );
 }
 
@@ -2723,7 +2736,8 @@ function generalWaterfallPlotTooltip<D extends IWaterfallPlotData>(
     studyIdToStudy: { [studyId: string]: CancerStudy },
     valueKey: keyof D,
     thresholdTypeKey?: keyof D,
-    coloringClinicalAttribute?: ClinicalAttribute
+    coloringClinicalAttribute?: ClinicalAttribute,
+    log?: IAxisLogScaleParams
 ) {
     const mutationsSection = tooltipMutationsSection(d);
     const cnaSection = tooltipCnaSection(d);
@@ -2736,10 +2750,20 @@ function generalWaterfallPlotTooltip<D extends IWaterfallPlotData>(
         );
     }
 
-    let value: any = d[valueKey];
-    value = value.toFixed(4);
+    // On a log scale the plot replaces the value with its plotted position,
+    // which may be raised to the axis' lower bound, and keeps the original in
+    // untransformedValue.
+    let value: number | string =
+        log && d.untransformedValue !== undefined
+            ? logScaleTooltipValue(log, d.untransformedValue)
+            : (d[valueKey] as any);
+    if (typeof value === 'number') {
+        value = value.toFixed(4);
+    }
     const thresholdType =
-        thresholdTypeKey && d[thresholdTypeKey] ? d[thresholdTypeKey] : '';
+        thresholdTypeKey && d[thresholdTypeKey]
+            ? String(d[thresholdTypeKey])
+            : '';
 
     return (
         <div>
@@ -2763,6 +2787,16 @@ function generalWaterfallPlotTooltip<D extends IWaterfallPlotData>(
     );
 }
 
+// A value's log for tooltips. Unlike the plotted position, it isn't raised to
+// the axis' lower bound.
+export function logScaleTooltipValue(
+    log: IAxisLogScaleParams,
+    value: number
+): number | string {
+    const v = (log.fLogScaleUnbounded || log.fLogScale)(value);
+    return v === Number.NEGATIVE_INFINITY ? '-∞' : v;
+}
+
 export function scatterPlotTooltip(
     d: IScatterPlotData,
     studyIdToStudy: { [studyId: string]: CancerStudy },
@@ -2773,8 +2807,8 @@ export function scatterPlotTooltip(
     return generalScatterPlotTooltip(
         d,
         studyIdToStudy,
-        logX ? d => logX.fLogScale(d.x) : d => d.x,
-        logY ? d => logY.fLogScale(d.y) : d => d.y,
+        logX ? d => logScaleTooltipValue(logX, d.x) : d => d.x,
+        logY ? d => logScaleTooltipValue(logY, d.y) : d => d.y,
         'xThresholdType',
         'yThresholdType',
         coloringClinicalAttribute
@@ -2803,8 +2837,12 @@ export function boxPlotTooltip(
     return generalScatterPlotTooltip(
         d,
         studyIdToStudy,
-        log && horizontal ? d => log.fLogScale(d.value) : d => d[horzAxisKey],
-        log && !horizontal ? d => log.fLogScale(d.value) : d => d[vertAxisKey],
+        log && horizontal
+            ? d => logScaleTooltipValue(log, d.value)
+            : d => d[horzAxisKey],
+        log && !horizontal
+            ? d => logScaleTooltipValue(log, d.value)
+            : d => d[vertAxisKey],
         horzThresholdTypeKey,
         vertThresholdTypeKey,
         coloringClinicalAttribute
@@ -3764,15 +3802,13 @@ export function makeClinicalAttributeOptions(
 }
 
 export function makeAxisLogScaleFunction(
-    axisSelection: AxisMenuSelection
+    axisSelection: AxisMenuSelection,
+    plottedValues?: number[],
+    pivot?: number
 ): IAxisLogScaleParams | undefined {
     if (!axisSelection.logScale) {
         return undefined;
     }
-
-    let label; // suffix that will appear in the axis label
-    let fLogScale; // function for (log-)transforming a value
-    let fInvLogScale; // function for back-transforming a value transformed with fLogScale
 
     if (
         axisSelection.dataType === undefined ||
@@ -3780,34 +3816,48 @@ export function makeAxisLogScaleFunction(
     ) {
         // log-transformation parameters for non-genericAssay reponse
         // profile data. Note: log2-transformation is used by default
-        label = 'log2(value + 1)';
-        fLogScale = (x: number) => Math.log2(Math.max(x, 0) + 1);
-        fInvLogScale = (x: number) => Math.pow(2, x) - 1;
-    } else {
-        // log-transformation parameters for generic assay profile
-        // data. Note: log10-transformation is used for generic assays
-        label = 'log10';
-        fLogScale = (x: number, offset?: number) => {
-            // for log transformation one should be able to handle negative values;
-            // this is done by pre-application of a externally provided offset.
-            if (!offset) {
-                offset = 0;
-            }
-            if (x + offset === 0) {
-                // 0 cannot be log-transformed, return 0 when input is 0
-                return 0;
-            }
-            return Math.log10(x + offset);
-        };
-        fInvLogScale = (x: number, offset?: number) => {
-            if (!offset) {
-                offset = 0;
-            }
-            return Math.pow(10, x - offset);
+        return {
+            label: 'log2(value + 1)',
+            fLogScale: (x: number) => Math.log2(Math.max(x, 0) + 1),
+            fInvLogScale: (x: number) => Math.pow(2, x) - 1,
         };
     }
 
-    return { label, fLogScale, fInvLogScale };
+    // log-transformation parameters for generic assay profile data, which
+    // use log10. Values below the floor, including zeros, are drawn at the
+    // floor, so a few near-zero values can't stretch the axis over dozens of
+    // decades. Without plotted values there is no floor, and values that
+    // can't be log-transformed are drawn at 0.
+    const floor = plottedValues
+        ? logScaleFloor(plottedValues, pivot)
+        : undefined;
+    return {
+        label: 'log10',
+        // For log transformation of data sets with negative values, an
+        // externally provided offset is added before transforming.
+        fLogScale: (x: number, offset?: number) => {
+            let v = x + (offset || 0);
+            if (floor !== undefined) {
+                v = Math.max(v, floor);
+            }
+            return v > 0 ? Math.log10(v) : 0;
+        },
+        fInvLogScale: (x: number, offset?: number) =>
+            Math.pow(10, x - (offset || 0)),
+        fLogScaleUnbounded: (x: number) =>
+            x > 0 ? Math.log10(x) : Number.NEGATIVE_INFINITY,
+    };
+}
+
+// Lower bound of a generic assay log axis, computed from the values the plot
+// draws on it. A waterfall plot's bars start at its pivot: when the pivot is
+// below the data's floor, the floor moves a decade below the pivot, so values
+// below the pivot are still drawn below it.
+export function logScaleFloor(values: number[], pivot?: number): number {
+    const floor = computeLogFloor(values);
+    return pivot !== undefined && pivot > 0 && pivot < floor
+        ? pivot / 10
+        : floor;
 }
 
 export function axisHasNegativeNumbers(axisData: IAxisData): boolean {
