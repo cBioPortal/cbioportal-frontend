@@ -47,5 +47,49 @@ describe('GenesList', () => {
         wrapper.find('input').simulate('input', { target: { value: 'xyz' } });
         assert(wrapper.text().includes('No matches'));
         assert(wrapper.find('td').length === 1);
+
+        // with Entrez gene ID
+        wrapper.find('input').simulate('input', { target: { value: '2' } });
+        assert(wrapper.text().includes('ACPP'));
+        assert(!wrapper.text().includes('ABLIM1'));
+    });
+
+    it('handles regex special characters in filter input without throwing', () => {
+        for (const special of ['*', '(', '[', '+', '?', '\\']) {
+            wrapper
+                .find('input')
+                .simulate('input', { target: { value: special } });
+            assert(wrapper.text().includes('No matches'));
+        }
+    });
+
+    it('renders table headers and rows without React key warnings', () => {
+        const errorSpy = jest
+            .spyOn(console, 'error')
+            .mockImplementation(() => {});
+        try {
+            const localWrapper = mount(
+                <GenesList
+                    genePanel={{
+                        description: 'description',
+                        genePanelId: 'TESTPANEL_KEYS',
+                        genes: [
+                            { entrezGeneId: 1, hugoGeneSymbol: 'ABLIM1' },
+                            { entrezGeneId: 2, hugoGeneSymbol: 'ACPP' },
+                            { entrezGeneId: 3, hugoGeneSymbol: 'ADAMTS20' },
+                            { entrezGeneId: 4, hugoGeneSymbol: 'BRAF' },
+                        ],
+                    }}
+                    columns={3}
+                />
+            );
+            const keyWarnings = errorSpy.mock.calls.filter(args =>
+                String(args[0]).includes('unique "key" prop')
+            );
+            assert.strictEqual(keyWarnings.length, 0);
+            localWrapper.unmount();
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 });
