@@ -126,6 +126,7 @@ export interface IEmbeddingsPanelProps {
         cohortCount: number;
     }) => void;
     clearFilterRequestId: number;
+    fitRequestId: number;
     // Plain mutable holder, not a reactive prop - see EmbeddingsTab's
     // primaryViewStateHolder.
     primaryViewStateHolder: { current: ViewState | null };
@@ -476,6 +477,9 @@ export class EmbeddingsPanel extends React.Component<
         ) {
             this.clearOwnFilters();
         }
+        if (prevProps.fitRequestId !== this.props.fitRequestId) {
+            this.centerView();
+        }
         if (
             this.props.isMapLocked &&
             this.props.sharedMapValue !== undefined &&
@@ -703,6 +707,26 @@ export class EmbeddingsPanel extends React.Component<
         // Keyed by uniqueSampleKey like every other sample-embedding lookup, not patientId (which would be wrong for sample-only attributes).
         if (this.selectedEmbedding?.data.embedding_type === 'samples') {
             const sampleValueMap = new Map<string, string>();
+            if (attr.patientAttribute) {
+                // Patient rows carry no sample key; each sample takes its
+                // patient's value.
+                const patientValues = new Map<string, string>();
+                cacheEntry.result.data.forEach(d => {
+                    if ('value' in d) {
+                        patientValues.set(
+                            d.uniquePatientKey,
+                            d.value || 'Unknown'
+                        );
+                    }
+                });
+                (this.store.samples.result || []).forEach(sample => {
+                    const value = patientValues.get(sample.uniquePatientKey);
+                    if (value !== undefined) {
+                        sampleValueMap.set(sample.uniqueSampleKey, value);
+                    }
+                });
+                return sampleValueMap;
+            }
             cacheEntry.result.data.forEach(d => {
                 if ('value' in d) {
                     sampleValueMap.set(d.uniqueSampleKey, d.value || 'Unknown');
@@ -2675,6 +2699,8 @@ export class EmbeddingsPanel extends React.Component<
             selectionMode: this.props.selectionMode,
             onSelectionModeChange: this.props.onSelectionModeChange,
             tooltipFieldOptions: this.tooltipFieldOptions,
+            tooltipFieldGroups: this.tooltipFieldGroups,
+            onTooltipFieldsChange: this.props.onTooltipFieldsChange,
             clinicalAttributeValueMaps: this.tooltipClinicalAttributeValueMaps,
             mapAttributeValueMaps: this.tooltipMapAttributeValueMaps,
             geneValueMaps: this.tooltipGeneValueMaps,
@@ -2686,7 +2712,7 @@ export class EmbeddingsPanel extends React.Component<
                     mapOptions={this.reactSelectEmbeddingOptions}
                     selectedMapOption={this.selectedReactSelectOption}
                     onMapChange={this.onEmbeddingChange}
-                    showMapColorTooltipControls={this.shouldShowControls}
+                    showMapColorControls={this.shouldShowControls}
                     showMapInControlStack={
                         this.props.panelCount > 1 && !this.props.isMapLocked
                     }
@@ -2714,9 +2740,6 @@ export class EmbeddingsPanel extends React.Component<
                     onMutationTypeToggle={this.onMutationTypeToggle}
                     onCopyNumberToggle={this.onCopyNumberToggle}
                     onStructuralVariantToggle={this.onStructuralVariantToggle}
-                    tooltipFieldGroups={this.tooltipFieldGroups}
-                    selectedTooltipFields={this.props.tooltipFields}
-                    onTooltipFieldsChange={this.props.onTooltipFieldsChange}
                     selections={this.selectionSummaries}
                     onRemoveSelection={this.removeSelection}
                     onRenameSelection={this.renameSelection}
@@ -2728,7 +2751,6 @@ export class EmbeddingsPanel extends React.Component<
                             ? 'Draw on the map to make one.'
                             : undefined
                     }
-                    onCenter={this.centerView}
                     isLockedToPrimary={this.props.isLockedToPrimary}
                     onToggleLockedToPrimary={this.props.onToggleLockedToPrimary}
                     isMapLocked={this.props.isMapLocked}

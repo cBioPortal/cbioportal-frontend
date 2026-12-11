@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { EmbeddingPoint } from '../EmbeddingTypes';
 import { getPatientViewUrl, getSampleViewUrl } from 'shared/api/urls';
+import { TooltipDropdown } from './TooltipDropdown';
 
 export interface TooltipFieldValueMaps {
     // Keyed by clinical attribute id (e.g. 'CANCER_TYPE', 'OS_MONTHS').
@@ -22,15 +23,51 @@ export interface TooltipDisplayProps {
     // Labels for the fields the user picked from the tooltip fields dropdown
     // (value formats: `clinical_<id>`, `mapattr_<fieldName>`, `gene_<entrezGeneId>`).
     tooltipFieldOptions?: { value: string; label: string }[];
+    // Offered in a pinned tooltip to add or remove fields.
+    tooltipFieldGroups?: {
+        label: string;
+        options: { value: string; label: string }[];
+    }[];
+    onTooltipFieldsChange?: (fields: Set<string>) => void;
     clinicalAttributeValueMaps?: Map<string, Map<string, string>>;
     mapAttributeValueMaps?: Map<string, Map<string, string>>;
     geneValueMaps?: Map<number, Map<string, string>>;
 }
 
+// Sized to sit under the fields; the menu opens upward because the tooltip
+// is anchored to the bottom of the map.
+const FIELD_PICKER_STYLES = {
+    container: (base: any) => ({ ...base, width: '260px', marginTop: '6px' }),
+    control: (base: any) => ({
+        ...base,
+        fontSize: '12px',
+        minHeight: '28px',
+        boxShadow: 'none',
+    }),
+    menu: (base: any) => ({
+        ...base,
+        fontSize: '12px',
+        color: '#333',
+        zIndex: 9999,
+    }),
+};
+
+const REMOVE_FIELD_BUTTON_STYLE: React.CSSProperties = {
+    background: 'none',
+    border: 'none',
+    color: 'rgba(255,255,255,0.6)',
+    cursor: 'pointer',
+    padding: '0 0 0 6px',
+    fontSize: '12px',
+    lineHeight: 1,
+};
+
 interface TooltipFieldRow {
     label: string;
     value: string;
     href?: string;
+    // The added field this row shows, which its remove button takes away.
+    addedField?: string;
 }
 
 const CLINICAL_ATTRIBUTE_FIELD_PREFIX = 'clinical_';
@@ -148,6 +185,8 @@ export const TooltipDisplay: React.FC<TooltipDisplayProps> = ({
     selectedTooltipFields,
     colorByLabel,
     tooltipFieldOptions,
+    tooltipFieldGroups,
+    onTooltipFieldsChange,
     clinicalAttributeValueMaps,
     mapAttributeValueMaps,
     geneValueMaps,
@@ -229,6 +268,15 @@ export const TooltipDisplay: React.FC<TooltipDisplayProps> = ({
         }
     );
 
+    // A pinned tooltip lets the user take added fields away again, so it
+    // keeps their rows even without a value, or there'd be nothing to remove.
+    const canRemoveFields = !!isPinned && !!onTooltipFieldsChange;
+    const removeField = (field: string) => {
+        const next = new Set(selectedTooltipFields);
+        next.delete(field);
+        onTooltipFieldsChange?.(next);
+    };
+
     orderedSelectedFields.forEach(field => {
         if (isOutOfCohort) return;
         if (FIXED_FIELD_KEYS.includes(field)) return;
@@ -239,23 +287,30 @@ export const TooltipDisplay: React.FC<TooltipDisplayProps> = ({
             embeddingType,
             valueMaps
         );
-        if (value !== '') {
+        if (value !== '' || canRemoveFields) {
             const label =
                 tooltipFieldOptions?.find(opt => opt.value === field)?.label ||
                 field;
-            allFields.push({ label, value });
+            allFields.push({
+                label,
+                value: value || 'NA',
+                addedField: canRemoveFields ? field : undefined,
+            });
         }
     });
 
     // Drop rows that duplicate an earlier one, e.g. "Category" renamed to
     // "Cancer Type Detailed" when that field is also selected separately.
-    const seen = new Set<string>();
+    // The row that stays takes over the dropped row's remove button.
+    const seen = new Map<string, TooltipFieldRow>();
     const fields = allFields.filter(f => {
         const key = `${f.label}|${f.value}`;
-        if (seen.has(key)) {
+        const kept = seen.get(key);
+        if (kept) {
+            kept.addedField = kept.addedField || f.addedField;
             return false;
         }
-        seen.add(key);
+        seen.set(key, f);
         return true;
     });
 
@@ -342,8 +397,45 @@ export const TooltipDisplay: React.FC<TooltipDisplayProps> = ({
                     ) : (
                         field.value
                     )}
+                    {field.addedField && (
+                        <button
+                            data-test="embeddings-tooltip-remove-field"
+                            onClick={() => removeField(field.addedField!)}
+                            title={`Remove ${field.label} from the tooltip`}
+                            style={REMOVE_FIELD_BUTTON_STYLE}
+                        >
+                            ×
+                        </button>
+                    )}
                 </div>
             ))}
+            {onTooltipFieldsChange &&
+                tooltipFieldGroups &&
+                !isOutOfCohort &&
+                (isPinned ? (
+                    <div data-test="embeddings-tooltip-field-picker">
+                        <TooltipDropdown
+                            selectedFields={selectedTooltipFields || new Set()}
+                            onSelectionChange={onTooltipFieldsChange}
+                            options={tooltipFieldGroups}
+                            hideLabel
+                            menuPlacement="top"
+                            placeholder="Add a field..."
+                            selectStyles={FIELD_PICKER_STYLES}
+                        />
+                    </div>
+                ) : (
+                    <div
+                        style={{
+                            marginTop: '4px',
+                            color: 'rgba(255,255,255,0.6)',
+                            fontSize: '11px',
+                            fontStyle: 'italic',
+                        }}
+                    >
+                        Click the point to pin this tooltip
+                    </div>
+                ))}
         </div>
     );
 };
