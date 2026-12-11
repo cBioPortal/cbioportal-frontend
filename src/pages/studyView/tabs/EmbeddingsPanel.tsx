@@ -252,6 +252,7 @@ export class EmbeddingsPanel extends React.Component<
         makeObservable(this);
 
         this.initializeDefaultColoring();
+        this.restoreAlterationTogglesFromURL();
 
         const urlWrapper = (this.store as any).urlWrapper;
         const mapFromUrl = urlWrapper?.query?.[this.mapParamName];
@@ -2047,6 +2048,38 @@ export class EmbeddingsPanel extends React.Component<
         this.viewRange = undefined;
     }
 
+    private get alterationTogglesForURL() {
+        const flag = (enabled: boolean) => (enabled ? 'true' : 'false');
+        return {
+            colorByMutationType: flag(this.mutationTypeEnabled),
+            colorByCopyNumber: flag(this.copyNumberEnabled),
+            colorBySv: flag(this.structuralVariantEnabled),
+            colorByMrna: flag(this.mrnaEnabled),
+        };
+    }
+
+    /** Restores the alteration toggles a URL's colouring was saved with. */
+    private restoreAlterationTogglesFromURL() {
+        const selection = (this.store as any).urlWrapper?.query?.[
+            this.coloringParamName
+        ];
+        const read = (value: string | undefined, current: boolean) =>
+            value === 'true' ? true : value === 'false' ? false : current;
+        this.mutationTypeEnabled = read(
+            selection?.colorByMutationType,
+            this.mutationTypeEnabled
+        );
+        this.copyNumberEnabled = read(
+            selection?.colorByCopyNumber,
+            this.copyNumberEnabled
+        );
+        this.structuralVariantEnabled = read(
+            selection?.colorBySv,
+            this.structuralVariantEnabled
+        );
+        this.mrnaEnabled = read(selection?.colorByMrna, this.mrnaEnabled);
+    }
+
     private syncColoringSelectionToURL(option?: ColoringMenuOmnibarOption) {
         const urlWrapper = (this.store as any).urlWrapper;
         if (!urlWrapper) {
@@ -2064,15 +2097,7 @@ export class EmbeddingsPanel extends React.Component<
                 urlWrapper.updateURL({
                     [this.coloringParamName]: {
                         selectedOption: selectedOption,
-                        colorByMutationType: this.mutationTypeEnabled
-                            ? 'true'
-                            : 'false',
-                        colorByCopyNumber: this.copyNumberEnabled
-                            ? 'true'
-                            : 'false',
-                        colorBySv: this.structuralVariantEnabled
-                            ? 'true'
-                            : 'false',
+                        ...this.alterationTogglesForURL,
                     },
                 });
             } else if (option?.info?.clinicalAttribute) {
@@ -2091,15 +2116,7 @@ export class EmbeddingsPanel extends React.Component<
                 urlWrapper.updateURL({
                     [this.coloringParamName]: {
                         selectedOption: selectedOption,
-                        colorByMutationType: this.mutationTypeEnabled
-                            ? 'true'
-                            : 'false',
-                        colorByCopyNumber: this.copyNumberEnabled
-                            ? 'true'
-                            : 'false',
-                        colorBySv: this.structuralVariantEnabled
-                            ? 'true'
-                            : 'false',
+                        ...this.alterationTogglesForURL,
                     },
                 });
             } else {
@@ -2154,6 +2171,7 @@ export class EmbeddingsPanel extends React.Component<
         if (enabled) {
             this.setMrnaEnabled(false);
         }
+        this.syncColoringSelectionToURL(this.selectedColoringOption);
     }
 
     @action.bound
@@ -2162,6 +2180,7 @@ export class EmbeddingsPanel extends React.Component<
         if (enabled) {
             this.setMrnaEnabled(false);
         }
+        this.syncColoringSelectionToURL(this.selectedColoringOption);
     }
 
     @action.bound
@@ -2170,6 +2189,7 @@ export class EmbeddingsPanel extends React.Component<
         if (enabled) {
             this.setMrnaEnabled(false);
         }
+        this.syncColoringSelectionToURL(this.selectedColoringOption);
     }
 
     @action.bound
@@ -2180,6 +2200,7 @@ export class EmbeddingsPanel extends React.Component<
             this.copyNumberEnabled = false;
             this.structuralVariantEnabled = false;
         }
+        this.syncColoringSelectionToURL(this.selectedColoringOption);
     }
 
     // The gradient override is in the old scale's units, so it can't carry over.

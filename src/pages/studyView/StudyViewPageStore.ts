@@ -402,6 +402,7 @@ import {
     PlotsSelectionParam,
 } from 'shared/components/plots/PlotsTabUrlParameters';
 import { PlotsTabStore } from 'shared/components/plots/PlotsTabStore';
+import { EmbeddingsUrlQuery } from 'shared/components/embeddings/EmbeddingsUrlParameters';
 
 export const STUDY_VIEW_FILTER_AUTOSUBMIT = 'study_view_filter_autosubmit';
 
@@ -485,22 +486,9 @@ export type StudyViewURLQuery = {
     plots_horz_selection?: PlotsSelectionParam;
     plots_vert_selection?: PlotsSelectionParam;
     plots_coloring_selection?: PlotsColoringParam;
-    embeddings_coloring_selection?: PlotsColoringParam;
-    embeddings_map?: string;
-    embeddings_tooltip_fields?: string;
-    embeddings_legend_collapsed?: string;
-    embeddings_panel2_coloring_selection?: PlotsColoringParam;
-    embeddings_panel2_map?: string;
-    embeddings_panel2_legend_collapsed?: string;
-    embeddings_panel3_coloring_selection?: PlotsColoringParam;
-    embeddings_panel3_map?: string;
-    embeddings_panel3_legend_collapsed?: string;
-    embeddings_panel4_coloring_selection?: PlotsColoringParam;
-    embeddings_panel4_map?: string;
-    embeddings_panel4_legend_collapsed?: string;
     generic_assay_groups?: string;
     geneset_list?: string;
-};
+} & EmbeddingsUrlQuery;
 
 export type XvsYScatterChart = {
     xAttr: ClinicalAttribute;

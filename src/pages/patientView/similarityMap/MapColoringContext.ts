@@ -1,4 +1,5 @@
 import _ from 'lodash';
+import PatientViewUrlWrapper from '../PatientViewUrlWrapper';
 import { action, computed, makeObservable, observable } from 'mobx';
 import { remoteData } from 'cbioportal-frontend-commons';
 import {
@@ -64,7 +65,9 @@ export class MapColoringContext
 
     constructor(
         private patientStore: PatientViewPageStore,
-        private getStudyIds: () => string[]
+        private getStudyIds: () => string[],
+        /** Where the tab keeps its panels and colouring; see EmbeddingsTab. */
+        public readonly urlWrapper?: PatientViewUrlWrapper
     ) {
         makeObservable(this);
         const self = this;

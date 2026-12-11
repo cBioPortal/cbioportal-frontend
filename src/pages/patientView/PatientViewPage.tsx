@@ -386,9 +386,14 @@ export class PatientViewPageInner extends React.Component<
     ) {
         if (!e.shiftKey && !e.altKey && !e.metaKey) {
             e.preventDefault();
-            // clear: params of the previous case (e.g. fusionId) don't carry over
+            // clear: params of the previous case (e.g. fusionId) don't carry over;
+            // the similarity map's settings do
             this.urlWrapper.updateURL(
-                { studyId: this.urlWrapper.query.studyId, sampleId: id },
+                {
+                    ...this.urlWrapper.embeddingsSettings,
+                    studyId: this.urlWrapper.query.studyId,
+                    sampleId: id,
+                },
                 undefined,
                 true
             );
@@ -409,8 +414,13 @@ export class PatientViewPageInner extends React.Component<
         let values = id.split(':');
         const [studyId, caseId] =
             values.length == 2 ? values : [this.urlWrapper.query.studyId, id];
-        // clear: params of the previous patient (e.g. fusionId) don't carry over
-        this.urlWrapper.updateURL({ studyId, caseId }, undefined, true);
+        // clear: params of the previous patient (e.g. fusionId) don't carry
+        // over; the similarity map's settings do
+        this.urlWrapper.updateURL(
+            { ...this.urlWrapper.embeddingsSettings, studyId, caseId },
+            undefined,
+            true
+        );
     }
 
     @action.bound
@@ -881,9 +891,10 @@ export class PatientViewPageInner extends React.Component<
             );
         }
         // clear: params of the patient being left (open resources, fusionId)
-        // don't carry over
+        // don't carry over; the similarity map's settings do
         this.urlWrapper.updateURL(
             {
+                ...this.urlWrapper.embeddingsSettings,
                 studyId: navCaseIds[currentIndex].studyId,
                 caseId: navCaseIds[currentIndex].patientId,
             },
