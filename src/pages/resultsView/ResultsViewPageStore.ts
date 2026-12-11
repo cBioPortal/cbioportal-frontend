@@ -254,7 +254,7 @@ import ChromosomeColumnFormatter from 'shared/components/mutationTable/column/Ch
 import { getASCNMethodValue } from 'shared/components/mutationTable/column/ascnMethod/ASCNMethodColumnFormatter';
 import {
     getCancerCellFraction,
-    getSourceMutationProfileId,
+    insertClonalityHeatmapProfiles,
     makeClonalityHeatmapProfile,
 } from 'shared/lib/ClonalityHeatmapUtils';
 import SampleColumnFormatter from 'shared/components/mutationTable/column/SampleColumnFormatter';
@@ -4583,22 +4583,9 @@ export class ResultsViewPageStore extends AnalysisStore
                     }
                 }
             );
-            // place each clonality profile right after its source mutation profile
-            const clonalityHeatmapsBySourceId = _.keyBy(
-                this.clonalityHeatmapMolecularProfiles.result!,
-                p => getSourceMutationProfileId(p.molecularProfileId)
-            );
-            const expressionAndClonalityHeatmaps = _.flatMap(
+            const expressionAndClonalityHeatmaps = insertClonalityHeatmapProfiles(
                 expressionHeatmaps,
-                profile =>
-                    profile.molecularProfileId in clonalityHeatmapsBySourceId
-                        ? [
-                              profile,
-                              clonalityHeatmapsBySourceId[
-                                  profile.molecularProfileId
-                              ],
-                          ]
-                        : [profile]
+                this.clonalityHeatmapMolecularProfiles.result!
             );
             const genesetMolecularProfile = this.genesetMolecularProfile
                 .result!;

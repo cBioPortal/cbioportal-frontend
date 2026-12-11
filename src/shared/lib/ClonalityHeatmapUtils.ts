@@ -46,6 +46,28 @@ export function makeClonalityHeatmapProfile(
 }
 
 /**
+ * Adds clonality heatmap profiles to a list of heatmap profiles. Each one
+ * goes right after its source mutation profile when that profile is listed
+ * (as a VAF heatmap), and at the end otherwise.
+ */
+export function insertClonalityHeatmapProfiles(
+    heatmapProfiles: MolecularProfile[],
+    clonalityProfiles: MolecularProfile[]
+): MolecularProfile[] {
+    const listedIds = new Set(heatmapProfiles.map(p => p.molecularProfileId));
+    const [placed, unplaced] = _.partition(clonalityProfiles, p =>
+        listedIds.has(getSourceMutationProfileId(p.molecularProfileId))
+    );
+    const placedBySourceId = _.groupBy(placed, p =>
+        getSourceMutationProfileId(p.molecularProfileId)
+    );
+    return _.flatMap(heatmapProfiles, profile => [
+        profile,
+        ...(placedBySourceId[profile.molecularProfileId] || []),
+    ]).concat(unplaced);
+}
+
+/**
  * Cancer cell fraction (ccfExpectedCopies) of a mutation, or undefined if
  * the mutation has no valid allele-specific copy number CCF estimate.
  */

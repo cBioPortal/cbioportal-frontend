@@ -4,6 +4,7 @@ import {
     getCancerCellFraction,
     getClonalityHeatmapProfileId,
     getSourceMutationProfileId,
+    insertClonalityHeatmapProfiles,
     isClonalityHeatmapProfile,
     isClonalityHeatmapProfileId,
     makeClonalityHeatmapProfile,
@@ -53,5 +54,50 @@ describe('ClonalityHeatmapUtils', () => {
         assert.isUndefined(getCancerCellFraction(withCCF(undefined)));
         assert.isUndefined(getCancerCellFraction(withCCF(NaN)));
         assert.isUndefined(getCancerCellFraction({} as Mutation));
+    });
+
+    describe('insertClonalityHeatmapProfiles', () => {
+        const mrna = {
+            molecularProfileId: 'study_mrna',
+            molecularAlterationType: 'MRNA_EXPRESSION',
+        } as MolecularProfile;
+        const ccf = makeClonalityHeatmapProfile(mutationProfile);
+        const ids = (profiles: MolecularProfile[]) =>
+            profiles.map(p => p.molecularProfileId);
+
+        it('places a clonality profile right after its VAF profile', () => {
+            assert.deepEqual(
+                ids(
+                    insertClonalityHeatmapProfiles(
+                        [mutationProfile, mrna],
+                        [ccf]
+                    )
+                ),
+                [
+                    'msk_impact_2017_mutations',
+                    'msk_impact_2017_mutations_ccf_heatmap',
+                    'study_mrna',
+                ]
+            );
+        });
+
+        it('keeps clonality profiles when no VAF profile is listed', () => {
+            assert.deepEqual(
+                ids(insertClonalityHeatmapProfiles([mrna], [ccf])),
+                ['study_mrna', 'msk_impact_2017_mutations_ccf_heatmap']
+            );
+            assert.deepEqual(ids(insertClonalityHeatmapProfiles([], [ccf])), [
+                'msk_impact_2017_mutations_ccf_heatmap',
+            ]);
+        });
+
+        it('returns the heatmap profiles unchanged without clonality data', () => {
+            assert.deepEqual(
+                ids(
+                    insertClonalityHeatmapProfiles([mutationProfile, mrna], [])
+                ),
+                ['msk_impact_2017_mutations', 'study_mrna']
+            );
+        });
     });
 });
