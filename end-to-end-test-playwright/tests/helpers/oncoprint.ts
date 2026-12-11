@@ -30,6 +30,43 @@ export async function waitForOncoprint(page: Page, timeoutMs = 20000) {
 }
 
 /**
+ * Wait until #oncoprintDiv fits its track area and legend. oncoprintjs
+ * resizes the container asynchronously after tracks are added or legends
+ * merge, so a screenshot taken before this can have the wrong height.
+ */
+export async function waitForOncoprintLayout(page: Page, timeoutMs = 10000) {
+    await expect
+        .poll(
+            () =>
+                page.evaluate(() => {
+                    const onc = (window as any).frontendOnc;
+                    const areaHeight = onc.cell_view.getVisibleAreaHeight(
+                        onc.model
+                    );
+                    const minimapHeight = onc.$minimap_div.is(':visible')
+                        ? onc.$minimap_div.outerHeight()
+                        : 0;
+                    const expectedHeight =
+                        areaHeight +
+                        Math.max(onc.$legend_div.outerHeight(), minimapHeight) +
+                        30;
+                    return (
+                        Math.abs(
+                            parseFloat(onc.$ctr.css('min-height')) -
+                                expectedHeight
+                        ) < 1 &&
+                        Math.abs(
+                            parseFloat(onc.$legend_div.css('top')) -
+                                (areaHeight + 30)
+                        ) < 1
+                    );
+                }),
+            { timeout: timeoutMs }
+        )
+        .toBe(true);
+}
+
+/**
  * Track options button/dropdown selectors for the nth track (1-indexed).
  * The oncoprintjs library tags each track's options toggle with `.nth-N`.
  */
