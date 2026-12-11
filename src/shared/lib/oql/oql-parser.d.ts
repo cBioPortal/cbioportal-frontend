@@ -30,8 +30,8 @@ export declare function parse(str: string): OQLQuery | undefined;
 // 	/ ";"
 //
 // NaturalNumber = number:[0-9]+ { return number.join("");}
-// Number = "-" number: Number { return "-"+number;}
-//         / whole_part:NaturalNumber "." decimal_part:NaturalNumber { return whole_part + "." + decimal_part;}
+// Number = sign:"-"? num:UnsignedNumber { return (sign || "") + num;}
+// UnsignedNumber = whole_part:NaturalNumber "." decimal_part:NaturalNumber { return whole_part + "." + decimal_part;}
 //         / "." decimal_part:NaturalNumber { return "."+decimal_part;}
 //         / whole_part:NaturalNumber {return whole_part;}
 // String = word:[-_.@/a-zA-Z0-9*]+ { return word.join("") }
