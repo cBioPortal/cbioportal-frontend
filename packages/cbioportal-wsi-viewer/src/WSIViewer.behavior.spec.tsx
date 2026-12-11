@@ -1743,6 +1743,59 @@ describe('WSIViewer — loadHierarchy', () => {
         expect(OSD).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps the pane spinner up between the hierarchy and the first slide', async () => {
+        // Holds the first frame (the one before the initial mount).
+        let frame: FrameRequestCallback | null = null;
+        (global as any).requestAnimationFrame = (cb: FrameRequestCallback) => {
+            if (frame) cb(0);
+            else frame = cb;
+            return 0;
+        };
+        const mockHierarchy = makeLoadedHierarchy([
+            makeSlide({ slide_key: 'A', can_serve_tiles: true }),
+        ]);
+        setFetchMock(
+            jest.fn().mockImplementation((url: string, init?: RequestInit) =>
+                Promise.resolve({
+                    ok: true,
+                    json: () =>
+                        Promise.resolve(
+                            isSlideRowsRequest(url)
+                                ? slideRowsFor(mockHierarchy, init)
+                                : {}
+                        ),
+                })
+            )
+        );
+
+        const inst = makeInstance('P-XYZ');
+        (inst as any).viewerContainerRef = {
+            current: document.createElement('div'),
+        };
+        const loaded = loadHierarchyFor(inst);
+        for (let i = 0; i < 20 && !frame; i++) await Promise.resolve();
+        expect(frame).not.toBeNull();
+
+        expect(inst.viewerState.loading).toBe(false);
+        expect(inst.viewerState.selectedSlide).toBeNull();
+        expect(inst.viewerState.initialSlidePending).toBe(true);
+        // The pane shows its spinner, though no slide is selected yet.
+        const spinners = () =>
+            TestRenderer.create(inst.render()).root.findAll(
+                (node: any) =>
+                    node.props['data-testid'] === 'wsi-loading-spinner'
+            );
+        expect(spinners()).toHaveLength(1);
+
+        frame!(0);
+        await loaded;
+        expect(inst.viewerState.initialSlidePending).toBe(false);
+        expect(inst.viewerState.selectedSlide?.slide_key).toBe('A');
+        // The slide's own spinner, until its first tile, takes over.
+        expect(inst.viewerState.spinnerVisible).toBe(true);
+        expect(spinners()).toHaveLength(1);
+    });
+
     it('shows an error when the lazy OpenSeadragon import fails', async () => {
         (global as any).requestAnimationFrame = (cb: FrameRequestCallback) => {
             cb(0);

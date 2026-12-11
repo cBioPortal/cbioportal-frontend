@@ -459,6 +459,7 @@ export class WsiViewerController {
             if (first) {
                 this.restoreHashViewportForNextSelection = restoreHashViewport;
                 this.initialSlideKey = first.slide.slide_key;
+                this.state.initialSlidePending = true;
                 await new Promise<void>(resolve =>
                     requestAnimationFrame(() => resolve())
                 );
@@ -546,6 +547,7 @@ export class WsiViewerController {
         sample: Sample,
         restoreHashViewport = this.restoreHashViewportForNextSelection
     ): Promise<void> {
+        this.state.initialSlidePending = false;
         if (
             this.state.selectedSlide?.slide_key === slide.slide_key &&
             this.state.selectedSample?.sample_id === sample.sample_id &&
