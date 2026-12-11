@@ -1722,6 +1722,42 @@ describe('OQL parser', () => {
     ]);
 });
 
+describe('OQL parser numeric constraints', () => {
+    it.each([
+        'TP53: EXP>=--0',
+        'TP53: EXP>=--2.5',
+        'TP53: EXP>---1',
+        'TP53: PROT<--1',
+        'TP53: PROT<=--.5',
+    ])('rejects repeated leading minus signs: %s', (query: string) => {
+        assert.throws(() => oql_parser.parse(query), oql_parser.SyntaxError);
+    });
+
+    it.each([
+        ['TP53: EXP>=-0', 'exp', '>=', -0],
+        ['TP53: EXP>=-2', 'exp', '>=', -2],
+        ['TP53: EXP>=-2.5', 'exp', '>=', -2.5],
+        ['TP53: EXP>=-.5', 'exp', '>=', -0.5],
+        ['TP53: EXP>=0', 'exp', '>=', 0],
+        ['TP53: EXP>=2.5', 'exp', '>=', 2.5],
+        ['TP53: EXP>=.5', 'exp', '>=', 0.5],
+        ['TP53: PROT<=-2.5', 'prot', '<=', -2.5],
+        ['TP53: PROT<=-.5', 'prot', '<=', -0.5],
+    ] as [string, string, string, number][])(
+        'parses a single optional leading minus sign: %s',
+        (query, alteration_type, constr_rel, constr_val) => {
+            assert.deepEqual(oql_parser.parse(query), [
+                ({
+                    gene: 'TP53',
+                    alterations: [
+                        { alteration_type, constr_rel, constr_val },
+                    ] as Alteration[],
+                } as unknown) as SingleGeneQuery,
+            ]);
+        }
+    );
+});
+
 describe('unparseOQLQueryLine', () => {
     it.each([
         [
