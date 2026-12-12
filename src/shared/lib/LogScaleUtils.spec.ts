@@ -185,6 +185,27 @@ describe('LogScaleUtils', () => {
                 })
             );
         });
+        it('does not count words that only start with log', () => {
+            assert.isFalse(
+                isLabelledLogScaled({
+                    description: 'Scores from logistic regression',
+                })
+            );
+            assert.isFalse(
+                isLabelledLogScaled({ description: 'Data from the Logan lab' })
+            );
+        });
+        it('recognizes log written together with the unit', () => {
+            assert.isTrue(
+                isLabelledLogScaled({ name: 'mRNA expression (logTPM)' })
+            );
+            assert.isTrue(
+                isLabelledLogScaled({ name: 'mRNA expression, log(TPM+1)' })
+            );
+            assert.isTrue(
+                isLabelledLogScaled({ description: 'RSEM values (log)' })
+            );
+        });
         it('ignores mentions of log that are negated', () => {
             assert.isFalse(
                 isLabelledLogScaled({

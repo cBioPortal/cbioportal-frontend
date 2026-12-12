@@ -29,8 +29,10 @@ export type MolecularValue = Pick<
 // Data types whose values are on a log (or standardized) scale by definition.
 const LOG_SCALED_DATATYPES = ['LOG2-VALUE', 'Z-SCORE'];
 
-// Matches "log", "log2", "log10", "log-transformed", "log TPM", "log2cpm", ...
-const LOG_SCALED_TEXT = /\blog/i;
+// Matches "log", "log2", "log10", "log-transformed", "log TPM", "log2cpm", "logTPM",
+// "log(TPM+1)", "(log)", ... but not words that only start with log, such as
+// "logistic" or "Logan".
+const LOG_SCALED_TEXT = /\blog(?:2|10|e|arithm\w*|[\s_(),.;:-]|tpm|cpm|fpkm|rpkm|$)/i;
 
 // "not log-transformed", "non-log", "without log2" say the opposite, so they are
 // removed before looking for a mention of log.
