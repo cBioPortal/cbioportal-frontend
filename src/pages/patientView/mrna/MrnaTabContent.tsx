@@ -1748,7 +1748,14 @@ export default class MrnaTabContent extends React.Component<
         return _.orderBy(out, o => Math.abs(o.percentile - 0.5), 'desc');
     }
 
+    @computed get valuesAlreadyLogScaled(): boolean {
+        return !!this.plotsStore.mrnaExpressionAlreadyLogScaled.result;
+    }
+
     @computed get canRenderLog(): boolean {
+        if (this.valuesAlreadyLogScaled) {
+            return false;
+        }
         const vals = this.allValues;
         const positives = vals.filter(v => v > 0);
         return (
@@ -2985,6 +2992,7 @@ export default class MrnaTabContent extends React.Component<
 
         if (
             this.plotsStore.mrnaExpressionDataForGenes.isPending ||
+            this.plotsStore.mrnaExpressionAlreadyLogScaled.isPending ||
             this.plotsStore.mrnaTabGenes.isPending
         ) {
             return <LoadingIndicator isLoading={true} size="big" center />;
@@ -3229,10 +3237,13 @@ export default class MrnaTabContent extends React.Component<
                             title={
                                 this.canRenderLog
                                     ? 'Toggle between log and linear value axis'
+                                    : this.valuesAlreadyLogScaled
+                                    ? 'Linear only — values are already log-transformed'
                                     : 'Linear only — data contains non-positive values'
                             }
                         >
                             <input
+                                data-test="mrnaLogScaleCheckbox"
                                 type="checkbox"
                                 checked={this.useLog}
                                 disabled={!this.canRenderLog}

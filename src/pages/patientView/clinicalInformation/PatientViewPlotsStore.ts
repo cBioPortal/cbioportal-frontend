@@ -29,6 +29,7 @@ import internalClient, {
 } from '../../../shared/api/cbioportalInternalClientInstance';
 import oncokbClient from 'shared/api/oncokbClientInstance';
 import { AlterationTypeConstants } from 'shared/constants';
+import { fetchAlreadyLogScaled } from 'shared/lib/LogScaleUtils';
 import {
     PATIENT_MUTATIONS_GROUP_ID,
     PATIENT_SV_GROUP_ID,
@@ -1032,6 +1033,27 @@ export class PatientViewPlotsStore {
             },
         },
         []
+    );
+
+    // Whether the values of the mRNA profile are already log-transformed, in
+    // which case the tab doesn't offer to log-transform them again.
+    readonly mrnaExpressionAlreadyLogScaled = remoteData<boolean>(
+        {
+            await: () => [
+                this.mrnaExpressionMolecularProfile,
+                this.mrnaExpressionDataForGenes,
+            ],
+            invoke: () => {
+                const profile = this.mrnaExpressionMolecularProfile.result;
+                return profile
+                    ? fetchAlreadyLogScaled(
+                          [profile],
+                          this.mrnaExpressionDataForGenes.result!
+                      )
+                    : Promise.resolve(false);
+            },
+        },
+        false
     );
 
     // Expression for the selected genes in the patient's own samples. Drives
