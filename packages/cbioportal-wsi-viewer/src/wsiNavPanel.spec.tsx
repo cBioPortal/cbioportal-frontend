@@ -128,7 +128,7 @@ describe('WsiNavPanel', () => {
         jest.useRealTimers();
     });
 
-    it('never shows the slide key, a barcode or an image ID in a slide item', () => {
+    it('shows the Slide ID only in the tooltip, and never a barcode or an image ID', () => {
         const key = '0123456789ab';
         const sample = makeSample('S-1', [
             makeSlide({ slide_key: key, block_label: '' }),
@@ -167,9 +167,47 @@ describe('WsiNavPanel', () => {
             item.props['aria-label'],
             flattenRenderedText(item.props.children),
         ].join('\n');
-        expect(visible).not.toContain(key);
         expect(visible).not.toMatch(/Barcode|Image ID|Section:|Accession/);
         expect(tooltipText).toContain('Stain: H&E');
+        // The de-identified Slide ID is in the tooltip (and so the item's
+        // accessible name), not on the item itself.
+        expect(tooltipText).toContain('Slide ID: WSI-0123-4567-89ab');
+        expect(item.props['aria-label']).toContain(
+            'Slide ID: WSI-0123-4567-89ab'
+        );
+        expect(flattenRenderedText(item.props.children)).not.toContain('WSI-');
+    });
+
+    it('shows a WSI- slide key as its Slide ID unchanged in the tooltip', () => {
+        const key = 'WSI-0224-c7f9-4ba8-f4a6';
+        const sample = makeSample('S-1', [makeSlide({ slide_key: key })]);
+
+        const renderer = TestRenderer.create(
+            <WsiNavPanel
+                hierarchy={makeHierarchy([sample])}
+                selectedSlide={null}
+                stainFilter="all"
+                onFilterChange={() => {}}
+                onSelectSlide={() => {}}
+                {...navContext}
+            />
+        );
+
+        const tooltip = renderer.root
+            .findAllByType(DefaultTooltip)
+            .find(
+                node =>
+                    node.findAll(
+                        child =>
+                            child.props['data-testid'] ===
+                            `wsi-slide-item-${key}`
+                    ).length
+            )!;
+        expect(
+            flattenRenderedText(
+                TestRenderer.create(tooltip.props.overlay).toJSON()
+            )
+        ).toContain(`Slide ID: ${key}`);
     });
 
     it('draws no stain color bar on a slide item', () => {

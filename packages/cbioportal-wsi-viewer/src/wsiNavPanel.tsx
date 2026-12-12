@@ -25,6 +25,7 @@ import {
 } from './wsiNavUtils';
 import { getStainDotColor } from './wsiMetaUtils';
 import { partDisplayName } from './wsiSpecimenUtils';
+import { formatSlideId } from './wsiSlideId';
 import { scheduleThumbnailRequest } from './thumbnailRequestLimiter';
 import { getWsiSlideSource } from './wsiAuth';
 import { revokeObjectUrl } from './wsiCacheUtils';
@@ -890,6 +891,9 @@ function SlideItem({
             : undefined;
 
     const tooltipLines: string[] = [];
+    if (slide.slide_key) {
+        tooltipLines.push(`Slide ID: ${formatSlideId(slide.slide_key)}`);
+    }
     if (slide.stain_name) tooltipLines.push(`Stain: ${slide.stain_name}`);
     if (blockLabel) tooltipLines.push(`Block: ${blockLabel}`);
     const partName = partDisplayName(slide);
