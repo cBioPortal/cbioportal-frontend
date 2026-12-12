@@ -155,6 +155,96 @@ describe('WSIViewer foundation behavior', () => {
         it('shows no notice without a requested slide', () => {
             expect(loadedInstance().requestedSlideUnavailable).toBe(false);
         });
+
+        it('resolves a 12-hex link key to the slide with that WSI- key', () => {
+            const instance = makeInstance({
+                requestedSlideKey: '0224c7f94ba8',
+            });
+            action(() => {
+                instance.viewerState.hierarchy = hierarchyOf([
+                    testSlide('WSI-ffff-ffff-ffff-ffff'),
+                    testSlide('WSI-0224-c7f9-4ba8-f4a6'),
+                ]);
+            })();
+
+            expect(
+                instance.chooseInitialServableSlide(instance.servableSlides)
+                    .slide.slide_key
+            ).toBe('WSI-0224-c7f9-4ba8-f4a6');
+            expect(instance.requestedSlideUnavailable).toBe(false);
+        });
+
+        it('resolves a WSI- hash key to the slide with its 12-hex key', () => {
+            const instance = makeInstance();
+            action(() => {
+                instance.viewerState.hierarchy = hierarchyOf([
+                    testSlide('ffffffffffff'),
+                    testSlide('0224c7f94ba8'),
+                ]);
+            })();
+            window.location.hash =
+                '#wsi:slide=WSI-0224-c7f9-4ba8-f4a6&x=10&y=20&z=1';
+
+            expect(
+                instance.chooseInitialServableSlide(instance.servableSlides)
+                    .slide.slide_key
+            ).toBe('0224c7f94ba8');
+        });
+    });
+
+    describe('sample timeline', () => {
+        function textOf(node: any): string {
+            if (typeof node === 'string') {
+                return node;
+            }
+            return (node?.children || []).map(textOf).join(' ');
+        }
+
+        function renderSelected(sampleTimelines?: Map<string, any>) {
+            const slide = testSlide('slide-a');
+            const instance = makeInstance({ sampleTimelines });
+            action(() => {
+                instance.viewerState.hierarchy = hierarchyOf([slide]);
+                instance.viewerState.loading = false;
+                instance.viewerState.selectedSlide = slide;
+                instance.viewerState.selectedSample =
+                    instance.viewerState.hierarchy.samples[0];
+            })();
+            return TestRenderer.create(instance.render());
+        }
+
+        it('shows the sample sequencing context in the list and pathology panel', () => {
+            const rendered = renderSelected(
+                new Map([['S-1', { acquisitionDays: -242, sequencingDays: 7 }]])
+            );
+            const sidebar = textOf(
+                rendered.root.findByProps({
+                    'data-testid': 'wsi-metadata-sidebar',
+                })
+            );
+            expect(sidebar).toContain(
+                'Sample dates tissue collected d-242 · sequenced d+7'
+            );
+
+            expect(
+                textOf(
+                    rendered.root.findByProps({
+                        'data-testid': 'wsi-sample-sequenced-S-1',
+                    })
+                )
+            ).toBe('d+7');
+        });
+
+        it('has no timeline context without timeline data', () => {
+            const rendered = renderSelected();
+            const sidebar = textOf(
+                rendered.root.findByProps({
+                    'data-testid': 'wsi-metadata-sidebar',
+                })
+            );
+            expect(sidebar).not.toContain('Sample dates');
+            expect(sidebar).not.toContain('sequenced');
+        });
     });
 
     describe('linked sample scope', () => {

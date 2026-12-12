@@ -17,6 +17,7 @@ import {
 import { ClinicalEvent } from 'cbioportal-ts-api-client';
 import SampleManager from 'pages/patientView/SampleManager';
 import {
+    applyEventTypeExtensions,
     buildBaseConfig,
     configureGenieTimeline,
     configureHtanOhsuTimeline,
@@ -24,6 +25,7 @@ import {
     sortTracks,
 } from 'pages/patientView/timeline/timeline_helpers';
 import { downloadZippedTracks } from './timelineDataUtils';
+import { ClinicalEventTypeExtension } from './clinicalEventTypeExtension';
 
 export interface ISampleMetaDeta {
     color: { [sampleId: string]: string };
@@ -40,6 +42,11 @@ export interface ITimelineProps {
     samples: Sample[];
     mutationProfileId: string;
     headerWidth?: number;
+    /**
+     * Event types drawn by the features that own them; read once, when the
+     * timeline mounts.
+     */
+    eventTypeExtensions?: ClinicalEventTypeExtension[];
 }
 
 const TimelineWrapper: React.FunctionComponent<ITimelineProps> = observer(
@@ -49,6 +56,7 @@ const TimelineWrapper: React.FunctionComponent<ITimelineProps> = observer(
         sampleManager,
         width,
         headerWidth,
+        eventTypeExtensions,
     }: ITimelineProps) {
         const [events, setEvents] = useState<
             TimelineTrackSpecification[] | null
@@ -109,6 +117,13 @@ const TimelineWrapper: React.FunctionComponent<ITimelineProps> = observer(
             if (isToxicityPortal) {
                 configureTimelineToxicityColors(baseConfig);
             }
+
+            applyEventTypeExtensions(
+                baseConfig,
+                eventTypeExtensions || [],
+                caseMetaData,
+                data
+            );
 
             const trackSpecifications = sortTracks(baseConfig, data);
 
