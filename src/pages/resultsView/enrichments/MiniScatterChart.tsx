@@ -9,8 +9,10 @@ import {
 } from 'victory';
 import { observable, action, computed, makeObservable } from 'mobx';
 import { Popover } from 'react-bootstrap';
-import { formatLogOddsRatio } from 'shared/lib/FormatUtils';
-import { toConditionalPrecision } from 'shared/lib/NumberUtils';
+import {
+    formatLogOddsRatio,
+    toConditionalPrecisionWithMinimum,
+} from 'shared/lib/FormatUtils';
 import autobind from 'autobind-decorator';
 import SelectionComponent from './SelectionComponent';
 import HoverablePoint from './HoverablePoint';
@@ -105,10 +107,20 @@ export default class MiniScatterChart<
                     Log2 Ratio: {formatLogOddsRatio(this.tooltipModel.logRatio)}
                     <br />
                     p-Value:{' '}
-                    {toConditionalPrecision(this.tooltipModel.pValue, 3, 0.01)}
+                    {toConditionalPrecisionWithMinimum(
+                        this.tooltipModel.pValue,
+                        3,
+                        0.01,
+                        -10
+                    )}
                     <br />
                     q-Value:{' '}
-                    {toConditionalPrecision(this.tooltipModel.qValue, 3, 0.01)}
+                    {toConditionalPrecisionWithMinimum(
+                        this.tooltipModel.qValue,
+                        3,
+                        0.01,
+                        -10
+                    )}
                 </Popover>
             );
         } else {

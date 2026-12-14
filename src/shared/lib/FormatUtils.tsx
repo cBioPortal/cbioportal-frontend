@@ -99,6 +99,23 @@ export function roundLogRatio(logRatio: number, threshold: number): number {
     }
 }
 
+// String variant for plain-text contexts (e.g. legend names) where JSX cannot be rendered.
+export function toConditionalPrecisionWithMinimumString(
+    positiveNumber: number,
+    precision: number,
+    precisionThreshold: number,
+    minimumExponent: number
+): string {
+    if (positiveNumber === 0 || Math.log10(positiveNumber) < minimumExponent) {
+        return `<10^${minimumExponent}`;
+    }
+    return toConditionalPrecision(
+        positiveNumber,
+        precision,
+        precisionThreshold
+    );
+}
+
 export function toConditionalPrecisionWithMinimum(
     positiveNumber: number,
     precision: number,
