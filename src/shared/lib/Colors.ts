@@ -158,17 +158,15 @@ export function getClinicalValueColor(value: string): string | undefined {
 export function getReservedGroupColor(value: string): string | undefined {
     // if group is composed of multiple predefined colors (ex: 0:Living, Female) then return undefined
     let groupColor: string | undefined = undefined;
-    const words: string[] = value.split(',');
-    words.forEach((word, index) => {
+    for (const word of value.split(',')) {
         const color = getClinicalValueColor(word);
-        if (color != undefined) {
-            if (groupColor == undefined) groupColor = color;
-            else {
-                groupColor = undefined;
-                return groupColor;
+        if (color !== undefined) {
+            if (groupColor !== undefined) {
+                return undefined;
             }
+            groupColor = color;
         }
-    });
+    }
     return groupColor;
 }
 
