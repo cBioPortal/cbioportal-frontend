@@ -194,6 +194,11 @@ describe('LogScaleUtils', () => {
             assert.isFalse(
                 isLabelledLogScaled({ description: 'Data from the Logan lab' })
             );
+            assert.isFalse(
+                isLabelledLogScaled({
+                    description: 'Data from the Logemann lab',
+                })
+            );
         });
         it('recognizes log written together with the unit', () => {
             assert.isTrue(
@@ -204,6 +209,9 @@ describe('LogScaleUtils', () => {
             );
             assert.isTrue(
                 isLabelledLogScaled({ description: 'RSEM values (log)' })
+            );
+            assert.isTrue(
+                isLabelledLogScaled({ name: 'mRNA expression, log1p(TPM)' })
             );
         });
         it('ignores mentions of log that are negated', () => {
