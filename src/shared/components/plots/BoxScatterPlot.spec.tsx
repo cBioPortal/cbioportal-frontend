@@ -50,6 +50,18 @@ describe('BoxScatterPlot', () => {
         assert.equal(lines.P2.length, 1);
     });
 
+    it('handles cohorts with very many patients', () => {
+        const plot = new BoxScatterPlot<IBaseBoxScatterPlotPoint>({
+            data: [{ label: 'Primary', data: [point('S0', 1)] }],
+            renderLinePlot: true,
+            samplesForPatients: _.range(200000).map(i => ({
+                [`P${i}`]: [`S${i}`],
+            })),
+        } as any);
+
+        assert.equal(plot.patientLinePlotData.P0.length, 1);
+    });
+
     describe('batched drawing', () => {
         const plotWith = (numPoints: number, extraProps = {}) =>
             new BoxScatterPlot<IBaseBoxScatterPlotPoint>({

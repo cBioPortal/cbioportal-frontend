@@ -937,7 +937,10 @@ export default class BoxScatterPlot<
         ) {
             // keyed by patient first, so a repeated patient is listed once
             const sampleIdsByPatient: { [patientId: string]: string[] } = {};
-            Object.assign(sampleIdsByPatient, ...samplesForPatients);
+            // one at a time, as spreading a large cohort overflows the stack
+            for (const patientObject of samplesForPatients) {
+                Object.assign(sampleIdsByPatient, patientObject);
+            }
 
             // studies can share sample ids, so a sample can have several patients
             const patientsBySampleId = new Map<string, string[]>();
