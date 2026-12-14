@@ -145,6 +145,13 @@ export class MultiSelectionTable extends React.Component<
     MultiSelectionTableProps,
     {}
 > {
+    private table = React.createRef<MultiSelectionTableComponent>();
+
+    public getDownloadRowsData() {
+        const rows = this.props.promise.result;
+        return rows && this.table.current?.getDownloadRowsData(rows);
+    }
+
     @observable protected sortBy: MultiSelectionTableColumnKey;
     @observable private sortDirection: SortDirection;
     @observable private modalSettings: {
@@ -1124,6 +1131,7 @@ export class MultiSelectionTable extends React.Component<
             <div data-test={tableId} key={tableId}>
                 {this.props.promise.isComplete && (
                     <MultiSelectionTableComponent
+                        ref={this.table}
                         key={`multiSelect-${tableId}-${this.preSelectedRowsKeys.join(
                             ''
                         )}`}
