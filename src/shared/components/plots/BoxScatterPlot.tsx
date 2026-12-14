@@ -629,7 +629,6 @@ export default class BoxScatterPlot<
         } else {
             this.samplesInLineHover = [];
         }
-        console.log(this.samplesInLineHover);
     }
 
     @computed get lineHovered() {
@@ -936,19 +935,28 @@ export default class BoxScatterPlot<
             samplesForPatients &&
             samplesForPatients.length > 0
         ) {
-            const patientBySampleId = new Map<string, string>();
-            for (const patientObject of samplesForPatients) {
-                for (const patientId of Object.keys(patientObject)) {
-                    patientDataForLinePlot[patientId] = [];
-                    for (const sampleId of patientObject[patientId]) {
-                        patientBySampleId.set(sampleId, patientId);
+            // keyed by patient first, so a repeated patient is listed once
+            const sampleIdsByPatient: { [patientId: string]: string[] } = {};
+            Object.assign(sampleIdsByPatient, ...samplesForPatients);
+
+            // studies can share sample ids, so a sample can have several patients
+            const patientsBySampleId = new Map<string, string[]>();
+            for (const patientId of Object.keys(sampleIdsByPatient)) {
+                patientDataForLinePlot[patientId] = [];
+                for (const sampleId of _.uniq(sampleIdsByPatient[patientId])) {
+                    const patients = patientsBySampleId.get(sampleId);
+                    if (patients) {
+                        patients.push(patientId);
+                    } else {
+                        patientsBySampleId.set(sampleId, [patientId]);
                     }
                 }
             }
             for (const bucket of this.scatterPlotData) {
                 for (const point of bucket.data) {
-                    const patientId = patientBySampleId.get(point.sampleId);
-                    if (patientId !== undefined) {
+                    for (const patientId of patientsBySampleId.get(
+                        point.sampleId
+                    ) || []) {
                         patientDataForLinePlot[patientId].push(point);
                     }
                 }

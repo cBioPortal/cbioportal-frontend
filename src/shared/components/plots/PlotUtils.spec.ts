@@ -7,6 +7,21 @@ import {
 
 describe('PlotUtils', () => {
     describe('separateScatterDataByAppearance', () => {
+        it('keeps infinite, NaN and missing sort values apart', () => {
+            const values = [-Infinity, Infinity, NaN, undefined, null];
+            const buckets = separateScatterDataByAppearance(
+                values.map(z => ({ z })),
+                'red',
+                'black',
+                1,
+                1,
+                1,
+                'circle',
+                [d => d.z]
+            );
+            assert.equal(buckets.length, values.length);
+        });
+
         it('groups data by appearance and sorts the groups', () => {
             const data = [
                 { fill: 'red', z: 2 },

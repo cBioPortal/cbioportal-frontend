@@ -2,6 +2,7 @@ import * as React from 'react';
 import { mount } from 'enzyme';
 import { assert } from 'chai';
 import sinon from 'sinon';
+import { VictoryAxis, VictoryChart, VictoryScatter } from 'victory';
 import BatchedScatterPoints, { getPointPath } from './BatchedScatterPoints';
 
 type Point = { x: number; y: number };
@@ -116,5 +117,48 @@ describe('BatchedScatterPoints', () => {
         );
         assert.equal(onPointOut.callCount, 1);
         wrapper.unmount();
+    });
+
+    it('draws the same paths as VictoryScatter inside a chart', () => {
+        // jittered beyond the axis range, so the points widen the chart
+        const data = [
+            { x: -0.3, y: 1 },
+            { x: 0.4, y: 5 },
+            { x: 1.3, y: 9 },
+        ];
+        const draw = (points: React.ReactElement) => {
+            const wrapper = mount(
+                <svg>
+                    <VictoryChart standalone={false} domainPadding={20}>
+                        <VictoryAxis domain={[0, 1]} />
+                        {points}
+                    </VictoryChart>
+                </svg>
+            );
+            const drawn = Array.from(
+                wrapper.getDOMNode().querySelectorAll('path[d]')
+            )
+                .map(path => path.getAttribute('d')!.trim())
+                .filter(d => d !== '');
+            wrapper.unmount();
+            return drawn;
+        };
+
+        const victory = draw(
+            <VictoryScatter data={data} size={3} symbol="circle" />
+        );
+        const batched = draw(
+            <BatchedScatterPoints<Point>
+                buckets={[bucket('#ff0000', data)]}
+                x={d => d.x}
+                y={d => d.y}
+                size={3}
+                onPointOver={() => {}}
+                onPointOut={() => {}}
+            />
+        );
+
+        assert.equal(batched.length, data.length);
+        assert.deepEqual(batched, victory);
     });
 });

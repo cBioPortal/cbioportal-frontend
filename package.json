@@ -297,6 +297,7 @@
     "url-loader": "^4.1.1",
     "venn.js": "^0.2.20",
     "victory": "30.0.0",
+    "victory-core": "30.6.1",
     "webpack": "^5.101.3",
     "webpack-cli": "^6.0.1",
     "webpack-raphael": "github:DmitryBaranovskiy/raphael#v2.3.0",

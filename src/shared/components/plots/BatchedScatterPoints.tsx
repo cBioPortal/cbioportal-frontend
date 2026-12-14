@@ -53,6 +53,11 @@ export default class BatchedScatterPoints<D> extends React.Component<
     // VictoryChart sizes its axes to fit children declaring these, as VictoryScatter does
     static role = 'scatter';
 
+    // there are no string values for VictoryChart to collect
+    static getData() {
+        return [];
+    }
+
     static getDomain<D>(
         props: IBatchedScatterPointsProps<D>,
         axis: 'x' | 'y'

@@ -417,15 +417,23 @@ export function separateScatterDataByAppearance<D>(
         d_symbol = typeof symbol === 'function' ? symbol(datum) : symbol;
         d_sortBy = zIndexSortBy ? zIndexSortBy.map(f => f(datum)) : [1];
 
-        const key = JSON.stringify([
-            d_fill,
-            d_stroke,
-            d_strokeWidth,
-            d_strokeOpacity,
-            d_fillOpacity,
-            d_symbol,
-            d_sortBy,
-        ]);
+        const key = JSON.stringify(
+            [
+                d_fill,
+                d_stroke,
+                d_strokeWidth,
+                d_strokeOpacity,
+                d_fillOpacity,
+                d_symbol,
+                d_sortBy,
+            ],
+            // JSON would turn each of these into null
+            (_key, value) =>
+                value === undefined ||
+                (typeof value === 'number' && !isFinite(value))
+                    ? `__${value}`
+                    : value
+        );
         let bucket = bucketsByKey.get(key);
         if (!bucket) {
             bucket = {
