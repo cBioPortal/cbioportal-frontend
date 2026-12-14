@@ -176,6 +176,7 @@ import PatientViewUrlWrapper, {
     PatientViewUrlQuery,
 } from 'pages/patientView/PatientViewUrlWrapper';
 import { PlotsSelectionParam } from './PlotsTabUrlParameters';
+import { matchesSearchPattern } from 'shared/lib/SearchUtils';
 import {
     AxisMenuSelection,
     ColoringMenuOmnibarGroup,
@@ -3620,12 +3621,12 @@ export default class PlotsTab extends React.Component<IPlotsTabProps, {}> {
     }
 
     private fDatumHasMutation = (d: IPlotSampleData, word: string) => {
-        const searchWordRegex = new RegExp(word, 'i');
         return (
             !!word &&
             !!d.mutations.find(
                 m =>
-                    !!(m.proteinChange && searchWordRegex.test(m.proteinChange))
+                    !!m.proteinChange &&
+                    matchesSearchPattern(m.proteinChange, word)
             )
         );
     };
