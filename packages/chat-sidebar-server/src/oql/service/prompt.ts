@@ -84,7 +84,13 @@ Fusions / structural variants
 Other
   DRIVER                               any driver alteration of any type
   ["LABEL" GENE1 GENE2: AMP; GENE3]    merged track: several genes shown as one row (label optional)
-  DATATYPES: MUT AMP;                  first line only: the alterations used by every bare gene after it`;
+  DATATYPES: MUT AMP;                  first line only: the alterations used by every bare gene after it
+Protein domains
+  OQL text has no protein-domain modifier syntax. Keep the query in standard OQL and send named domains through the optional domains metadata.
+  Each annotation uses zero-based trackIndex, zero-based alterationIndex within the target gene, and domain (the requested domain name or Pfam accession).
+  For merged tracks, geneIndex is also required and is zero-based within the merged track.
+  Annotate mutation alterations only. Never invent residue positions or write DOMAIN, RANGE or EXON as OQL syntax.
+  Example: { "oql": "EGFR: MUT;", "domains": [{ "trackIndex": 0, "alterationIndex": 0, "domain": "kinase" }] }`;
 
 const RULES = `# Rules
 

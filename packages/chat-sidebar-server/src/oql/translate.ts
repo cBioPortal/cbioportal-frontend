@@ -13,7 +13,9 @@ import {
 } from 'ai';
 import { z } from 'zod';
 import {
+    GeneTrack,
     Issue,
+    Mutation,
     OqlQuery,
     OqlQuerySchema,
     describeQuery,
@@ -79,11 +81,38 @@ const SUBMIT_TOOLS = {
     }),
     oql: tool({
         description:
-            "Submit the query as OQL text. The server parses it with cBioPortal's grammar and validates it; on formatting errors, fix them and submit again.",
+            "Submit OQL text with optional protein-domain annotations. The server parses and validates the query; on errors, fix them and submit again.",
         inputSchema: jsonSchema({
             type: 'object',
             properties: {
-                oql: { type: 'string', description: 'OQL, one track per line' },
+                oql: {
+                    type: 'string',
+                    description: 'OQL, one track per line',
+                },
+                domains: {
+                    type: 'array',
+                    description:
+                        'Protein-domain annotations targeting specific mutation alterations.',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            trackIndex: { type: 'integer', minimum: 0 },
+                            geneIndex: { type: 'integer', minimum: 0 },
+                            alterationIndex: { type: 'integer', minimum: 0 },
+                            domain: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 100,
+                            },
+                        },
+                        required: [
+                            'trackIndex',
+                            'alterationIndex',
+                            'domain',
+                        ],
+                        additionalProperties: false,
+                    },
+                },
             },
             required: ['oql'],
             additionalProperties: false,
@@ -273,6 +302,156 @@ function residuesAsPositions(query: unknown): unknown {
     return q;
 }
 
+/** Internal metadata the OQL-mode model submits next to the OQL text. */
+type OqlDomainAnnotation = {
+    trackIndex: number;
+    geneIndex?: number;
+    alterationIndex: number;
+    domain: string;
+};
+
+const DOMAIN_ANNOTATION_KEYS = new Set<string>([
+    'trackIndex',
+    'geneIndex',
+    'alterationIndex',
+    'domain',
+] satisfies (keyof OqlDomainAnnotation)[]);
+
+/** Modifier types that already say where in the protein a mutation lies. */
+const LOCATION_MODIFIERS = new Set(['DOMAIN', 'RANGE', 'EXON']);
+
+// The two helpers below are the only places that know how a domain is stored on an alteration.
+// If ./dsl models it differently (e.g. `match: { by: 'domain', ... }`), change just these.
+function hasLocationModifier(alteration: Mutation): boolean {
+    return (alteration.modifiers ?? []).some(m =>
+        LOCATION_MODIFIERS.has(m?.type)
+    );
+}
+
+function applyDomain(alteration: Mutation, domain: string): void {
+    alteration.modifiers = [
+        ...(alteration.modifiers ?? []),
+        { type: 'DOMAIN', domain },
+    ];
+}
+
+/**
+ * Attaches model-supplied domain annotations to the exact mutation alterations produced by the
+ * OQL parser.
+ *
+ * Ordinary tracks use trackIndex + alterationIndex. Merged tracks also require geneIndex.
+ * Query-level defaults are deliberately unsupported: they can apply to several genes whose Pfam
+ * domains differ. Nothing is modified unless every annotation is valid.
+ */
+function attachOqlDomains(dsl: OqlQuery, rawDomains: unknown): Issue[] {
+    if (rawDomains === undefined) return [];
+
+    const invalid = (path: (string | number)[], message: string): Issue => ({
+        code: 'DOMAIN_ANNOTATION_INVALID',
+        path,
+        message,
+    });
+
+    if (!Array.isArray(rawDomains))
+        return [invalid(['domains'], 'domains must be an array')];
+
+    const errors: Issue[] = [];
+    const targets: { alteration: Mutation; domain: string }[] = [];
+    const seen = new Set<string>();
+
+    rawDomains.forEach((raw: unknown, index: number) => {
+        const path: (string | number)[] = ['domains', index];
+        const reject = (message: string) => {
+            errors.push(invalid(path, message));
+        };
+
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+            return reject('each domain annotation must be an object');
+
+        const annotation = raw as Partial<
+            Record<keyof OqlDomainAnnotation, unknown>
+        >;
+
+        if (Object.keys(annotation).some(k => !DOMAIN_ANNOTATION_KEYS.has(k)))
+            return reject('domain annotation contains an unknown property');
+
+        const { trackIndex, geneIndex, alterationIndex, domain } = annotation;
+
+        if (
+            !Number.isSafeInteger(trackIndex) ||
+            (trackIndex as number) < 0 ||
+            !Number.isSafeInteger(alterationIndex) ||
+            (alterationIndex as number) < 0
+        )
+            return reject(
+                'trackIndex and alterationIndex must be non-negative integers'
+            );
+
+        if (
+            typeof domain !== 'string' ||
+            !domain.trim() ||
+            domain.trim().length > 100
+        )
+            return reject(
+                'domain must be a non-empty string of at most 100 characters'
+            );
+
+        const track = dsl.tracks[trackIndex as number];
+        if (!track) return reject('trackIndex does not identify an OQL track');
+
+        let geneTrack: GeneTrack;
+        if (track.kind === 'merged') {
+            if (!Number.isSafeInteger(geneIndex) || (geneIndex as number) < 0)
+                return reject(
+                    'geneIndex is required for annotations on merged tracks'
+                );
+            geneTrack = track.genes[geneIndex as number];
+            if (!geneTrack)
+                return reject(
+                    'geneIndex does not identify a gene in this merged track'
+                );
+        } else {
+            if (geneIndex !== undefined)
+                return reject(
+                    'geneIndex must not be supplied for an ordinary gene track'
+                );
+            geneTrack = track;
+        }
+
+        const alteration = geneTrack.alterations?.[alterationIndex as number];
+        if (!alteration)
+            return reject(
+                'alterationIndex does not identify an alteration in this gene'
+            );
+        if (alteration.type !== 'mutation')
+            return reject(
+                'protein-domain annotations can only target mutation alterations'
+            );
+
+        const targetKey = [trackIndex, geneIndex ?? '', alterationIndex].join(
+            ':'
+        );
+        if (seen.has(targetKey))
+            return reject(
+                'only one domain annotation is allowed per mutation alteration'
+            );
+        seen.add(targetKey);
+
+        if (hasLocationModifier(alteration))
+            return reject(
+                'domain annotations cannot be combined with existing DOMAIN, RANGE or EXON modifiers'
+            );
+
+        targets.push({ alteration, domain: domain.trim() });
+    });
+
+    // Do not partially modify the parsed query if any annotation is invalid.
+    if (errors.length) return errors;
+
+    for (const t of targets) applyDomain(t.alteration, t.domain);
+    return [];
+}
+
 /** Turns a submission into a validated query, separating model mistakes from problems in the request. */
 async function check(
     mode: OutputMode,
@@ -287,12 +466,24 @@ async function check(
         const parsed = parseOql(String(args?.oql ?? ''));
         if (!parsed.ok) return { kind: 'repairable', errors: parsed.errors };
         candidate = parsed.dsl;
+
         // In OQL mode an unrecognized mutation token is a formatting error, not a warning.
         const unrecognized = parsed.warnings.filter(
             w => w.code === 'UNRECOGNIZED_MUTATION'
         );
         if (unrecognized.length)
             return { kind: 'repairable', errors: unrecognized, dsl: candidate };
+
+        // Domain annotations are attached to the parsed query (the same object as `candidate`)
+        // so the validator resolves them through the existing Pfam lookup.
+        const domainErrors = attachOqlDomains(parsed.dsl, args?.domains);
+        if (domainErrors.length)
+            return {
+                kind: 'repairable',
+                errors: domainErrors,
+                dsl: parsed.dsl,
+            };
+
         warnings.push(...parsed.warnings);
         const s = schemaIssues(candidate);
         if (!s.ok)
