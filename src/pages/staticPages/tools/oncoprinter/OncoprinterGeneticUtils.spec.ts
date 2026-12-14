@@ -121,6 +121,22 @@ describe('OncoprinterGeneticUtils', () => {
                 assert(false);
             } catch (e) {}
         });
+        it('reports a Type which names no mutation type', () => {
+            ['MUT', 'GERMLINE', 'DRIVER', 'MUT_DRIVER'].forEach(type => {
+                assert.equal(
+                    parseGeneticInput(`S1 TP53 R273H ${type}`).error,
+                    `Genetic data input error on line 1: \nS1\tTP53\tR273H\t${type}\n\nType "${type}" is not valid - it must be "MISSENSE", "INFRAME", "TRUNC", "SPLICE", "PROMOTER", or "OTHER" for a mutation alteration.`
+                );
+            });
+        });
+
+        it('lists every accepted column count when the count is wrong', () => {
+            assert.include(
+                parseGeneticInput('S1 TP53 R273H').error!,
+                'input lines must have either 1, 4, 5, 6, or 7 columns.'
+            );
+        });
+
         it('parses a line with a given track name correctly', () => {
             assert.deepEqual(
                 parseGeneticInput(
