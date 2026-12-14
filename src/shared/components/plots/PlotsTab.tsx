@@ -505,27 +505,27 @@ export default class PlotsTab extends React.Component<IPlotsTabProps, {}> {
     }
 
     @computed get samplesForEachPatient(): SampleIdsForPatientIds[] {
-        const samplesForPatients: SampleIdsForPatientIds[] = [];
+        const sampleIdsByPatientId = new Map<string, string[]>();
 
-        if (this.patientIdsInBoxPlot && this.patientIdsInBoxPlot.length > 0) {
-            this.patientIdsInBoxPlot.forEach(patientId => {
-                const sampleIdsForPatient: SampleIdsForPatientIds = {
-                    [patientId]: [],
-                };
-
-                this.boxPlotData.result?.data.forEach(dataPoint => {
-                    dataPoint.data.forEach(point => {
-                        const sample = this.props.sampleKeyToSample.result![
-                            point.uniqueSampleKey
-                        ];
-                        if (sample && sample.patientId === patientId) {
-                            sampleIdsForPatient[patientId].push(point.sampleId);
-                        }
-                    });
+        if (this.patientIdsInBoxPlot.length > 0) {
+            this.boxPlotData.result!.data.forEach(dataPoint => {
+                dataPoint.data.forEach(point => {
+                    const patientId = this.props.sampleKeyToSample.result![
+                        point.uniqueSampleKey
+                    ]?.patientId;
+                    if (!sampleIdsByPatientId.has(patientId)) {
+                        sampleIdsByPatientId.set(patientId, []);
+                    }
+                    sampleIdsByPatientId.get(patientId)!.push(point.sampleId);
                 });
-                samplesForPatients.push(sampleIdsForPatient);
             });
         }
+
+        const samplesForPatients: SampleIdsForPatientIds[] = this.patientIdsInBoxPlot.map(
+            patientId => ({
+                [patientId]: sampleIdsByPatientId.get(patientId)!,
+            })
+        );
 
         // if atleast one patient has multiple samples, return the array of sample IDs for each patient, otherwise []
         const hasPatientWithMultipleSamples = samplesForPatients.some(

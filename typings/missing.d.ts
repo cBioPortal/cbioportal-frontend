@@ -51,3 +51,4 @@ declare module 'superagent-cache';
 
 // this is to silence annoying Cheerio ts error from enzyme
 type Cheerio = any;
+declare module 'victory-core/lib/victory-primitives/path-helpers';
