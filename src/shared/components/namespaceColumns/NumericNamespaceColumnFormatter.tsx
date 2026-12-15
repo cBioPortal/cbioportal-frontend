@@ -15,7 +15,7 @@ export default class NumericNamespaceColumnFormatter {
         namespaceName: any,
         namespaceColumnName: any
     ): number | null {
-        if (data) {
+        if (data && data.length > 0) {
             const namespaces = data[0].namespaceColumns;
             const namespace = _.get(namespaces, namespaceName, undefined);
             return namespace
@@ -47,7 +47,7 @@ export default class NumericNamespaceColumnFormatter {
             namespaceName,
             namespaceColumnName
         );
-        return value ? value.toString() : '';
+        return value !== null && value !== undefined ? value.toString() : '';
     }
 
     public static renderFunction(
