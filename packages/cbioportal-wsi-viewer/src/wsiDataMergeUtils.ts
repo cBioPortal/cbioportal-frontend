@@ -23,7 +23,38 @@ export type MutationApiRecord = {
     proteinPosEnd?: number;
     /** e.g. "Somatic" or "Germline". */
     mutationStatus?: string | null;
+    chr?: string | null;
+    startPosition?: number | null;
+    endPosition?: number | null;
+    referenceAllele?: string | null;
+    variantAllele?: string | null;
 };
+
+/**
+ * The genomic variant a mutation record calls, and whether the call is
+ * germline: two records with the same key are the same mutation. Without
+ * coordinates, the gene and protein change stand in for them.
+ */
+function mutationVariantKey(
+    mutation: MutationApiRecord,
+    gene: string,
+    proteinChange: string,
+    germline: boolean
+): string {
+    const status = germline ? 'germline' : 'somatic';
+    if (mutation.chr && mutation.startPosition != null) {
+        return [
+            gene,
+            mutation.chr,
+            mutation.startPosition,
+            mutation.endPosition ?? '',
+            mutation.referenceAllele ?? '',
+            mutation.variantAllele ?? '',
+            status,
+        ].join(':');
+    }
+    return [gene, proteinChange, status].join(':');
+}
 
 /** `discrete-copy-number/fetch` row (DETAILED projection). */
 export type CnaApiRecord = {
@@ -149,13 +180,14 @@ export function displayProteinChange(
 }
 
 /**
- * Each sample's mutations, one per gene and protein change (the highest VAF
- * kept), highest VAF first, then by gene and protein change.
+ * Each sample's mutations, one per genomic variant and germline status (the
+ * highest VAF kept, for a variant reported more than once), highest VAF
+ * first, then by gene and protein change.
  */
 export function buildMutationsBySample(
     mutations: ReadonlyArray<MutationApiRecord>
 ): Map<string, MutationDetail[]> {
-    const byTokenBySample = new Map<string, Map<string, MutationDetail>>();
+    const byKeyBySample = new Map<string, Map<string, MutationDetail>>();
 
     for (const mutation of mutations) {
         const gene = mutation.gene?.hugoGeneSymbol;
@@ -170,15 +202,23 @@ export function buildMutationsBySample(
                 ? Math.round((altCount / total) * 100)
                 : undefined;
 
-        let byToken = byTokenBySample.get(mutation.sampleId);
-        if (!byToken) {
-            byToken = new Map();
-            byTokenBySample.set(mutation.sampleId, byToken);
+        const germline = isGermlineMutationStatus(mutation.mutationStatus);
+        const variantKey = mutationVariantKey(
+            mutation,
+            gene,
+            proteinChange,
+            germline
+        );
+        let byKey = byKeyBySample.get(mutation.sampleId);
+        if (!byKey) {
+            byKey = new Map();
+            byKeyBySample.set(mutation.sampleId, byKey);
         }
-        const current = byToken.get(token);
+        const current = byKey.get(variantKey);
         if (!current || (current.vaf ?? -1) < (vaf ?? -1)) {
-            byToken.set(token, {
+            byKey.set(variantKey, {
                 token,
+                variantKey,
                 gene,
                 proteinChange,
                 type: formatMutationType(mutation.mutationType ?? ''),
@@ -190,21 +230,20 @@ export function buildMutationsBySample(
                 keyword: mutation.keyword || undefined,
                 proteinStart: mutation.proteinPosStart,
                 proteinEnd: mutation.proteinPosEnd,
-                germline:
-                    isGermlineMutationStatus(mutation.mutationStatus) ||
-                    undefined,
+                germline: germline || undefined,
             });
         }
     }
 
     const bySample = new Map<string, MutationDetail[]>();
-    byTokenBySample.forEach((byToken, sampleId) => {
+    byKeyBySample.forEach((byKey, sampleId) => {
         bySample.set(
             sampleId,
-            Array.from(byToken.values()).sort(
+            Array.from(byKey.values()).sort(
                 (a, b) =>
                     (b.vaf ?? -1) - (a.vaf ?? -1) ||
-                    a.token.localeCompare(b.token)
+                    a.token.localeCompare(b.token) ||
+                    a.variantKey!.localeCompare(b.variantKey!)
             )
         );
     });

@@ -1,6 +1,13 @@
 import * as React from 'react';
 import { observer } from 'mobx-react';
-import { observable, action, computed, makeObservable } from 'mobx';
+import {
+    observable,
+    action,
+    computed,
+    makeObservable,
+    reaction,
+    IReactionDisposer,
+} from 'mobx';
 import { DefaultTooltip } from 'cbioportal-frontend-commons';
 import {
     PathologySlideFilter,
@@ -232,6 +239,16 @@ export default class WSIViewer extends React.Component<WsiViewerProps, {}> {
     // the hierarchy identity the controller uses to discard stale results.
     // Each merge bumps this version so memoized children re-render.
     @observable private hierarchyDataVersion = 0;
+    /**
+     * The mutation profile whose study counts the tooltips show, once the
+     * hierarchy's mutations are merged; counts are fetched for the sidebar's
+     * sample only, when it is shown.
+     */
+    @observable.ref private variantCountSource: {
+        profileId: string;
+        shouldContinue: () => boolean;
+    } | null = null;
+    private disposeVariantCountReaction: IReactionDisposer | null = null;
     @observable private requestedSlideNoticeDismissed = false;
     private hierarchyRefreshScheduled = false;
     private hierarchyRefreshRaf: number | null = null;
@@ -457,7 +474,26 @@ export default class WSIViewer extends React.Component<WsiViewerProps, {}> {
             document.addEventListener('keydown', this.handlePanelKey);
         }
         checkWsiTileServerOrigin(this.props.tileServerUrl);
+        this.startVariantCountReaction();
         void this.controller.loadHierarchy();
+    }
+
+    /** Fetches the study counts of each sample the sidebar comes to show. */
+    private startVariantCountReaction() {
+        this.disposeVariantCountReaction?.();
+        this.disposeVariantCountReaction = reaction(
+            () => this.sidebarMolecularSample,
+            sample => {
+                const source = this.variantCountSource;
+                if (sample && source && source.shouldContinue()) {
+                    void this.fetchAndMergeVariantCountsForSample(
+                        sample,
+                        source.profileId,
+                        source.shouldContinue
+                    );
+                }
+            }
+        );
     }
 
     private readonly handlePanelKey = (event: KeyboardEvent) => {
@@ -600,6 +636,8 @@ export default class WSIViewer extends React.Component<WsiViewerProps, {}> {
     }
 
     componentWillUnmount() {
+        this.disposeVariantCountReaction?.();
+        this.disposeVariantCountReaction = null;
         this.unsubscribeUrlState?.();
         this.unsubscribeUrlState = null;
         if (typeof document !== 'undefined') {
@@ -624,6 +662,7 @@ export default class WSIViewer extends React.Component<WsiViewerProps, {}> {
     private handleHierarchyLoadStarted() {
         this.cancelScheduledHierarchyRefresh();
         this.mutationDataStatus = 'idle';
+        this.variantCountSource = null;
     }
 
     private get controllerProps() {
@@ -942,9 +981,14 @@ export default class WSIViewer extends React.Component<WsiViewerProps, {}> {
             : undefined;
     }
 
-    /** The molecular tables' sample, once the first tiles are drawn. */
+    /**
+     * The molecular tables' sample, once the patient's first slide has drawn
+     * its tiles; later slide switches don't hide the tables again.
+     */
     private get sidebarTableSample(): Sample | null {
-        return this.viewerState.tilesReady ? this.sidebarMolecularSample : null;
+        return this.viewerState.firstTilesDrawn
+            ? this.sidebarMolecularSample
+            : null;
     }
 
     @computed
@@ -1276,17 +1320,35 @@ export default class WSIViewer extends React.Component<WsiViewerProps, {}> {
     }
 
     /**
-     * Sets each mutation's study counts: how many samples of the mutation
-     * profile have the same variant (the portal's variant counts).
+     * Sets the study counts of the sidebar sample's mutations: how many
+     * samples of the mutation profile have the same variant (the portal's
+     * variant counts). Other samples' counts are fetched when the sidebar
+     * shows them; the requests are cached.
      */
     private async fetchAndMergeVariantCounts(
         profileId: string,
         shouldContinue: () => boolean
     ): Promise<void> {
-        const mutations: MutationDetail[] = [];
-        for (const sample of this.viewerState.hierarchy?.samples ?? []) {
-            mutations.push(...(sample.mutations ?? []));
+        action(() => {
+            this.variantCountSource = { profileId, shouldContinue };
+        })();
+        const sample = this.sidebarMolecularSample;
+        if (sample) {
+            await this.fetchAndMergeVariantCountsForSample(
+                sample,
+                profileId,
+                shouldContinue
+            );
         }
+    }
+
+    private async fetchAndMergeVariantCountsForSample(
+        sample: Sample,
+        profileId: string,
+        shouldContinue: () => boolean
+    ): Promise<void> {
+        const mutations = sample.mutations ?? [];
+        if (!mutations.length) return;
         try {
             const counts = await fetchVariantCounts(profileId, mutations);
             if (!counts.size || !shouldContinue()) return;
@@ -1320,7 +1382,9 @@ export default class WSIViewer extends React.Component<WsiViewerProps, {}> {
     ): Promise<void> {
         const cnas: CNADetail[] = [];
         for (const sample of this.viewerState.hierarchy?.samples ?? []) {
-            cnas.push(...(sample.cna_alterations ?? []));
+            for (const cna of sample.cna_alterations ?? []) {
+                cnas.push(cna);
+            }
         }
         try {
             const counts = await fetchCopyNumberCounts(profileId, cnas);

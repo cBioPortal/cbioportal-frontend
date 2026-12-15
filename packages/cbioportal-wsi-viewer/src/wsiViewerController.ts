@@ -231,7 +231,7 @@ export class WsiViewerController {
         this.state.error = error;
         this.clearThumbnailPreview();
         this.state.spinnerVisible = false;
-        this.state.tilesReady = true;
+        this.state.markTilesReady();
         this.finishInitialSlideLoad(outcome);
     }
 
@@ -792,7 +792,7 @@ export class WsiViewerController {
         this.clearTimer('spinnerTimer');
         this.clearTimer('osdOpenTimer');
         this.state.spinnerVisible = false;
-        this.state.tilesReady = true;
+        this.state.markTilesReady();
         this.state.error = null;
         // A renderer that never raises tile-drawn (WebGL) would otherwise
         // keep the full-size preview under the slide, where it shows when

@@ -6,7 +6,8 @@ import {
     applyCnaData,
     applyMutationData,
 } from './wsiHierarchyUpdateUtils';
-import { Sample, Slide } from './wsiViewerTypes';
+import { autorun, isObservable, observable, runInAction } from 'mobx';
+import { MutationDetail, Sample, Slide } from './wsiViewerTypes';
 
 function makeSample(): Sample {
     const slide: Slide = {
@@ -93,5 +94,38 @@ describe('wsiHierarchyUpdateUtils', () => {
 
         expect(requested.mutations).toEqual([]);
         expect(other.mutations).toBeUndefined();
+    });
+
+    it('stores the lists of an observable sample by reference, still reactive', () => {
+        const state = observable({ samples: [makeSample()] });
+        const sample = state.samples[0];
+        const first: MutationDetail[] = [
+            { token: 'KRAS G12D', gene: 'KRAS', proteinChange: 'G12D' },
+        ];
+        let seen = -1;
+        const dispose = autorun(() => {
+            seen = sample.mutations?.length ?? -1;
+        });
+
+        runInAction(() =>
+            applyMutationData(
+                state.samples,
+                new Set([sample.sample_id]),
+                new Map([[sample.sample_id, first]])
+            )
+        );
+        expect(sample.mutations).toBe(first);
+        expect(isObservable(sample.mutations)).toBe(false);
+        expect(seen).toBe(1);
+
+        runInAction(() =>
+            applyMutationData(
+                state.samples,
+                new Set([sample.sample_id]),
+                new Map([[sample.sample_id, []]])
+            )
+        );
+        expect(seen).toBe(0);
+        dispose();
     });
 });

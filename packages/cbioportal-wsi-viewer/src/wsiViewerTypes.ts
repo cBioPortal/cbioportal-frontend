@@ -72,8 +72,13 @@ export interface Part {
 }
 
 export interface MutationDetail {
-    /** Gene and protein change, e.g. "KRAS G12D"; unique within a sample. */
+    /** Gene and protein change, e.g. "KRAS G12D". */
     token: string;
+    /**
+     * The genomic variant and germline status, unique within a sample; two
+     * mutations can share a token (e.g. two TERT promoter mutations).
+     */
+    variantKey?: string;
     gene: string;
     /** Protein change without the `p.` prefix; empty when there is none. */
     proteinChange: string;
