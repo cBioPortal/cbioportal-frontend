@@ -3,8 +3,9 @@ import {
     isCalledCombo,
     calledTranscriptLabel,
     resolveCallerState,
+    withCanonicalWhenUnannotated,
 } from './productBadges';
-import { FusionEvent } from './types';
+import { FusionEvent, TranscriptData } from './types';
 
 const fusion = {
     gene1: { selectedTranscriptId: 'ENST_5' },
@@ -63,5 +64,65 @@ describe('resolveCallerState', () => {
         if (s.kind === 'userSelected') {
             assert.isFalse(s.isRnaDerived);
         }
+    });
+});
+
+describe('withCanonicalWhenUnannotated', () => {
+    const tx = (transcriptId: string, isCanonical: boolean) =>
+        ({ transcriptId, isCanonical } as TranscriptData);
+    const unannotated = {
+        gene1: { selectedTranscriptId: '' },
+        gene2: { selectedTranscriptId: '' },
+        callMethod: 'INVERSION',
+        isRnaDerived: false,
+    } as FusionEvent;
+
+    it('treats the canonical isoforms as annotated when the SV names none', () => {
+        const f = withCanonicalWhenUnannotated(
+            unannotated,
+            tx('ENST_C5', true),
+            tx('ENST_C3', true)
+        );
+        assert.equal(f.gene1.selectedTranscriptId, 'ENST_C5');
+        assert.equal(f.gene2!.selectedTranscriptId, 'ENST_C3');
+        assert.equal(
+            resolveCallerState(f, 'ENST_C5', 'ENST_C3').kind,
+            'called'
+        );
+        assert.equal(
+            resolveCallerState(f, 'ENST_ALT', 'ENST_C3').kind,
+            'userSelected'
+        );
+    });
+
+    it('keeps a transcript the SV names', () => {
+        const f = withCanonicalWhenUnannotated(
+            fusion,
+            tx('ENST_C5', true),
+            tx('ENST_C3', true)
+        );
+        assert.equal(f.gene1.selectedTranscriptId, 'ENST_5');
+        assert.equal(f.gene2!.selectedTranscriptId, 'ENST_3');
+    });
+
+    it('does not use a default transcript that is not canonical', () => {
+        const f = withCanonicalWhenUnannotated(
+            unannotated,
+            tx('ENST_FIRST', false),
+            undefined
+        );
+        assert.equal(f.gene1.selectedTranscriptId, '');
+        assert.equal(f.gene2!.selectedTranscriptId, '');
+    });
+
+    it('leaves gene2 null for a single-gene event', () => {
+        const single = { ...unannotated, gene2: null } as FusionEvent;
+        const f = withCanonicalWhenUnannotated(
+            single,
+            tx('ENST_C5', true),
+            undefined
+        );
+        assert.equal(f.gene1.selectedTranscriptId, 'ENST_C5');
+        assert.isNull(f.gene2);
     });
 });

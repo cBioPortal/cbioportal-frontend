@@ -38,7 +38,10 @@ import {
 } from './data/frameStatus';
 import { ProductBadgeRow } from './components/ProductBadgeRow';
 import { frameProviderForFusion } from './data/frameProvider';
-import { resolveCallerState } from './data/productBadges';
+import {
+    resolveCallerState,
+    withCanonicalWhenUnannotated,
+} from './data/productBadges';
 
 // ---------------------------------------------------------------------------
 // Layout constants
@@ -108,12 +111,19 @@ export class FusionDiagramSVG extends React.Component<FusionDiagramSVGProps> {
         const active3pId = activeTranscript3p
             ? activeTranscript3p.transcriptId
             : '';
+        const annotatedFusion = withCanonicalWhenUnannotated(
+            fusion,
+            forteTranscript5p,
+            forteTranscript3p
+        );
         const productFrameDisplay = getFrameStatusDisplay(
-            frameProviderForFusion(fusion).getFrame(active5pId, active3pId) ??
-                FrameStatus.Unknown
+            frameProviderForFusion(annotatedFusion).getFrame(
+                active5pId,
+                active3pId
+            ) ?? FrameStatus.Unknown
         );
         const productCallerState = resolveCallerState(
-            fusion,
+            annotatedFusion,
             active5pId,
             active3pId
         );

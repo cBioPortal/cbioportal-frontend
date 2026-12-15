@@ -1,6 +1,7 @@
 import { StructuralVariant } from 'cbioportal-ts-api-client';
 import { FusionEvent, GenePartner } from './types';
 import { classifySv, hasValidSite2Gene } from './svClassification';
+import { FrameStatus, classifyFrameStatus } from './frameStatus';
 
 /**
  * Safely extract a string value, treating null, undefined, and "NA" as empty.
@@ -144,6 +145,26 @@ function computeReadSupport(sv: StructuralVariant): number {
 }
 
 /**
+ * Pick the raw frame call for a structural variant.
+ *
+ * Uses site2EffectOnFrame when it states a frame. Some sources (e.g. the MSK
+ * studies) leave that field "NA" and write the frame in eventInfo instead,
+ * e.g. "Protein Fusion: in frame {MX1:TMPRSS2}", so fall back to eventInfo
+ * when it states one. Otherwise return site2EffectOnFrame unchanged.
+ */
+function resolveFrameCall(sv: StructuralVariant): string {
+    const effectOnFrame = safeString(sv.site2EffectOnFrame);
+    if (classifyFrameStatus(effectOnFrame).status !== FrameStatus.Unknown) {
+        return effectOnFrame;
+    }
+    const eventInfo = safeString(sv.eventInfo);
+    if (classifyFrameStatus(eventInfo).status !== FrameStatus.Unknown) {
+        return eventInfo;
+    }
+    return effectOnFrame;
+}
+
+/**
  * Convert a single cBioPortal StructuralVariant into the FusionEvent format
  * used by the fusion viewer.
  */
@@ -199,7 +220,7 @@ export function convertStructuralVariantToFusionEvent(
         fusion,
         totalReadSupport: computeReadSupport(sv),
         callMethod: safeString(sv.variantClass) || 'SV',
-        frameCallMethod: safeString(sv.site2EffectOnFrame),
+        frameCallMethod: resolveFrameCall(sv),
         annotation: safeString(sv.annotation),
         position: buildPositionString(sv),
         significance: 'NA',
