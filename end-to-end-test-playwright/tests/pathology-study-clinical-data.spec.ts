@@ -384,6 +384,24 @@ function isNonDecreasing(values: number[]): boolean {
     return true;
 }
 
+/** The sort the latest clinical data table request asked the server for. */
+function trackTableSortRequests(page: Page) {
+    const sorts: { sortBy: string | null; direction: string | null }[] = [];
+    page.on('request', request => {
+        if (
+            request.method() === 'POST' &&
+            request.url().includes('/api/clinical-data-table/fetch')
+        ) {
+            const params = new URL(request.url()).searchParams;
+            sorts.push({
+                sortBy: params.get('sortBy'),
+                direction: params.get('direction'),
+            });
+        }
+    });
+    return () => sorts[sorts.length - 1];
+}
+
 async function sortColumnDescending(page: Page, headerName: string) {
     const header = page.locator(`[data-test="${headerName}"]`);
 
@@ -450,15 +468,27 @@ test.describe('study clinical data pathology columns', () => {
         );
         expect(beforeSort.length).toBeGreaterThan(0);
 
-        await sortColumnDescending(page, 'WSI Slides per Patient');
-        await sortColumnDescending(
-            page,
-            'WSI Slides per Patient, Part-matched'
-        );
-        await sortColumnDescending(
-            page,
-            'WSI Slides per Patient, Block-matched'
-        );
+        // Each column asks the server to sort by its own attribute.
+        const lastSort = trackTableSortRequests(page);
+        for (const [headerName, attributeId] of [
+            ['WSI Slides per Patient', 'WSI_PATIENT_SLIDE_COUNT'],
+            [
+                'WSI Slides per Patient, Part-matched',
+                'WSI_PATIENT_PART_MATCHED_SLIDE_COUNT',
+            ],
+            [
+                'WSI Slides per Patient, Block-matched',
+                'WSI_PATIENT_BLOCK_MATCHED_SLIDE_COUNT',
+            ],
+        ]) {
+            await sortColumnDescending(page, headerName);
+            await expect
+                .poll(() => lastSort())
+                .toEqual({
+                    sortBy: attributeId,
+                    direction: 'DESC',
+                });
+        }
     });
 });
 
@@ -511,12 +541,18 @@ test.describe('filtered study clinical data sorting', () => {
         for (let click = 0; click < 2; click++) {
             const sortedResponse = waitForSortedTable();
             await sortButton.click();
-            await sortedResponse;
+            const sortParams = new URL((await sortedResponse).request().url())
+                .searchParams;
             await expect(sortButton).toHaveClass(/sort-(des|asc)/);
             const descending = /sort-des/.test(
                 (await sortButton.getAttribute('class')) || ''
             );
             directionsSeen.add(descending ? 'desc' : 'asc');
+            // The server sorts the whole cohort, by this column's attribute.
+            expect(sortParams.get('sortBy')).toBe('WSI_PATIENT_SLIDE_COUNT');
+            expect(sortParams.get('direction')).toBe(
+                descending ? 'DESC' : 'ASC'
+            );
             await expect
                 .poll(async () => {
                     const values = parseLeadingIntegers(

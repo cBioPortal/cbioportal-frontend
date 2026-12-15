@@ -91,10 +91,15 @@ export type SlideCountColumnSpec = {
     visible: boolean;
 };
 
+/** Column names of the table that are not clinical attributes. */
+const ID_COLUMN_NAMES = ['Patient ID', 'Sample ID'];
+
 /**
  * The WSI slide-count columns for the attributes a study has, in a fixed
- * order. Names and descriptions come from the study's attribute metadata;
- * a name that is missing or only repeats the id falls back to a built-in one.
+ * order. Names and descriptions come from the study's attribute metadata.
+ * A name that is missing, only repeats the id, or is shared with another
+ * column (another slide count, another attribute or an ID column) falls back
+ * to a built-in one, so every column header names one attribute.
  */
 export function getSlideCountColumnSpecs(
     clinicalAttributes: Pick<
@@ -108,15 +113,32 @@ export function getSlideCountColumnSpecs(
         ),
         attribute => attribute.clinicalAttributeId
     );
+    const ownName = (attributeId: string) =>
+        (attributesById[attributeId]?.displayName || '').trim();
+    const otherNames = new Set<string>(ID_COLUMN_NAMES);
+    clinicalAttributes
+        .filter(
+            attribute =>
+                !SLIDE_COUNT_ATTRIBUTE_IDS.has(attribute.clinicalAttributeId)
+        )
+        .forEach(attribute =>
+            otherNames.add((attribute.displayName || '').trim())
+        );
+    const slideCountNameCounts = _.countBy(
+        Object.keys(attributesById).map(ownName)
+    );
     return SLIDE_COUNT_COLUMNS.filter(
         column => attributesById[column.attributeId] !== undefined
     ).map(column => {
         const attribute = attributesById[column.attributeId];
-        const ownName = (attribute.displayName || '').trim();
+        const name = ownName(column.attributeId);
         const ownDescription = (attribute.description || '').trim();
         const displayName =
-            ownName && ownName !== column.attributeId
-                ? ownName
+            name &&
+            name !== column.attributeId &&
+            slideCountNameCounts[name] === 1 &&
+            !otherNames.has(name)
+                ? name
                 : column.displayName;
         return {
             attributeId: column.attributeId,
@@ -141,8 +163,8 @@ export function isSlideCountChartMeta(chartMeta: ChartMeta): boolean {
 
 /**
  * Maps a sorted column's header name to the attribute id the server sorts
- * by. Slide-count columns resolve by their own id first, so another
- * attribute with the same display name cannot take their place.
+ * by. Slide-count column names are unique (see getSlideCountColumnSpecs), so
+ * they resolve to their own attribute.
  */
 export function getClinicalDataSortAttributeId(
     field: string | undefined,
@@ -421,6 +443,8 @@ export class ClinicalDataTab extends React.Component<
             );
 
             const slideCountColumns = this.slideCountColumns.map(column => ({
+                // Column visibility is keyed by id, so each count keeps its own.
+                id: column.attributeId,
                 ...this.getDefaultColumnConfig(
                     column.attributeId,
                     column.displayName,

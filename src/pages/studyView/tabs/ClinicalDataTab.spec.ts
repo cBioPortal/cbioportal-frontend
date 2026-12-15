@@ -130,6 +130,38 @@ describe('getSlideCountColumnSpecs', () => {
     });
 });
 
+describe('slide-count columns sharing a display name', () => {
+    it('gives each a unique built-in name, so each sorts by its own attribute', () => {
+        const columns = getSlideCountColumnSpecs([
+            attribute('WSI_SAMPLE_SLIDE_COUNT', 'Slide Count'),
+            attribute('WSI_PATIENT_SLIDE_COUNT', 'Slide Count'),
+            attribute('WSI_PATIENT_BLOCK_MATCHED_SLIDE_COUNT', 'Block slides'),
+        ]);
+
+        expect(columns.map(column => column.displayName)).toEqual([
+            'WSI Slides per Sample',
+            'WSI Slides per Patient',
+            'Block slides',
+        ]);
+        expect(
+            columns.map(column =>
+                getClinicalDataSortAttributeId(column.displayName, columns, {})
+            )
+        ).toEqual([
+            'WSI_SAMPLE_SLIDE_COUNT',
+            'WSI_PATIENT_SLIDE_COUNT',
+            'WSI_PATIENT_BLOCK_MATCHED_SLIDE_COUNT',
+        ]);
+    });
+
+    it('does not reuse an ID column name', () => {
+        const [column] = getSlideCountColumnSpecs([
+            attribute('WSI_PATIENT_SLIDE_COUNT', 'Patient ID'),
+        ]);
+        expect(column.displayName).toBe('WSI Slides per Patient');
+    });
+});
+
 describe('getClinicalDataSortAttributeId', () => {
     const slideCountColumns = getSlideCountColumnSpecs(
         ALL_SLIDE_COUNT_IDS.map(id => attribute(id))
@@ -147,17 +179,26 @@ describe('getClinicalDataSortAttributeId', () => {
         ).toEqual(ALL_SLIDE_COUNT_IDS);
     });
 
-    it('prefers the slide-count column over another attribute with the same display name', () => {
+    it('sorts a column named like a slide count by its own attribute', () => {
+        const columns = getSlideCountColumnSpecs([
+            attribute('WSI_PATIENT_SLIDE_COUNT', 'Slides'),
+            attribute('OTHER_SLIDE_ATTRIBUTE', 'Slides'),
+        ]);
+        const byDisplayName = {
+            Slides: attribute('OTHER_SLIDE_ATTRIBUTE', 'Slides'),
+        };
+
+        expect(columns.map(column => column.displayName)).toEqual([
+            'WSI Slides per Patient',
+        ]);
+        expect(
+            getClinicalDataSortAttributeId('Slides', columns, byDisplayName)
+        ).toBe('OTHER_SLIDE_ATTRIBUTE');
         expect(
             getClinicalDataSortAttributeId(
                 'WSI Slides per Patient',
-                slideCountColumns,
-                {
-                    'WSI Slides per Patient': attribute(
-                        'OTHER_SLIDE_ATTRIBUTE',
-                        'WSI Slides per Patient'
-                    ),
-                }
+                columns,
+                byDisplayName
             )
         ).toBe('WSI_PATIENT_SLIDE_COUNT');
     });
