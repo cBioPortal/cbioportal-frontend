@@ -13903,6 +13903,36 @@ describe('SurvivalUtil', () => {
             );
         });
 
+        it('exports the number at risk used for the survival estimates', () => {
+            // B enters the study after A has already left it
+            const survivals = [
+                { patientId: 'A', entryMonths: 0, months: 2, status: true },
+                { patientId: 'C', entryMonths: 1, months: 5, status: true },
+                { patientId: 'B', entryMonths: 3, months: 8, status: false },
+            ].map(survival => ({
+                ...survival,
+                uniquePatientKey: survival.patientId,
+                studyId: 'study',
+            }));
+
+            const downloadData = convertScatterDataToDownloadData(
+                getScatterData(survivals, getSurvivalSummaries(survivals))
+            );
+
+            assert.deepEqual(
+                downloadData.map(row => [
+                    row['Case ID'],
+                    row['Number at Risk'],
+                    row['Survival Rate'],
+                ]),
+                [
+                    ['A', 2, 0.5],
+                    ['C', 2, 0.25],
+                    ['B', 1, 0.25],
+                ]
+            );
+        });
+
         //     it('returns correct download data for the example data', () => {
         //         assert.deepEqual(
         //             convertScatterDataToDownloadData(

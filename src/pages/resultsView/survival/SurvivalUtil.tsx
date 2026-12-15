@@ -452,11 +452,11 @@ export function getDownloadContent(
 export function convertScatterDataToDownloadData(patientData: any[]): any[] {
     const downloadData: any[] = [];
 
-    patientData.map((datum, index) => {
+    patientData.map(datum => {
         downloadData.push({
             'Case ID': datum.patientId,
             'Study ID': datum.studyId,
-            'Number at Risk': patientData.length - index,
+            'Number at Risk': datum.atRisk,
             Status: datum.status ? 'deceased' : 'censored',
             'Survival Rate': datum.y / 100,
             'Time (months)': datum.x,
