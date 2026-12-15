@@ -9,6 +9,7 @@ import {
 
 import { WSI_THEME } from './wsiTheme';
 import { useWsiPanelFlag, WsiPanelHeader } from './wsiPanelChrome';
+import { splitImageNotice, wsiImageNoticeDismissedKey } from './wsiImageNotice';
 
 const SIDEBAR_COLORS = WSI_THEME;
 
@@ -290,6 +291,90 @@ function ExpandableMetaTable({
     );
 }
 
+const imageNoticeStyle: React.CSSProperties = {
+    display: 'flex',
+    gap: 8,
+    margin: '8px 10px',
+    padding: '8px 10px',
+    background: '#fff8e6',
+    borderLeft: `3px solid ${WSI_THEME.orange}`,
+    borderRadius: 2,
+    color: WSI_THEME.text,
+    fontSize: 12,
+    lineHeight: 1.45,
+};
+
+const imageNoticeLinkStyle: React.CSSProperties = {
+    display: 'block',
+    margin: '4px 10px 0',
+    padding: 0,
+    border: 'none',
+    background: 'transparent',
+    color: WSI_THEME.muted,
+    fontSize: 11,
+    cursor: 'pointer',
+    textAlign: 'left',
+};
+
+/**
+ * The notice as a callout with a dismiss button. Dismissed, it stays hidden in
+ * this browser (until its wording changes) behind a small link that reopens it.
+ */
+function ImageNotice({ notice }: { notice: string }) {
+    const [dismissed, setDismissed] = useWsiPanelFlag(
+        wsiImageNoticeDismissedKey(notice)
+    );
+    const [lead, rest] = splitImageNotice(notice);
+    if (dismissed) {
+        return (
+            <button
+                type="button"
+                data-testid="wsi-image-notice-show"
+                style={imageNoticeLinkStyle}
+                onClick={() => setDismissed(false)}
+            >
+                <i aria-hidden="true" className="fa fa-lock" /> Image use terms
+            </button>
+        );
+    }
+    return (
+        <div
+            data-testid="wsi-image-notice"
+            role="note"
+            style={imageNoticeStyle}
+        >
+            <i
+                aria-hidden="true"
+                className="fa fa-lock"
+                style={{ color: WSI_THEME.orange, marginTop: 2 }}
+            />
+            <span style={{ flex: 1 }}>
+                <strong>{lead}</strong>
+                {rest && <> {rest}</>}
+            </span>
+            <button
+                type="button"
+                data-testid="wsi-image-notice-dismiss"
+                aria-label="Dismiss image use notice"
+                title="Dismiss"
+                onClick={() => setDismissed(true)}
+                style={{
+                    alignSelf: 'flex-start',
+                    border: 'none',
+                    background: 'transparent',
+                    color: WSI_THEME.muted,
+                    cursor: 'pointer',
+                    padding: '0 2px',
+                    fontSize: 14,
+                    lineHeight: 1,
+                }}
+            >
+                ×
+            </button>
+        </div>
+    );
+}
+
 function WsiMetaSidebarComponent({
     width,
     showImageProperties,
@@ -302,6 +387,7 @@ function WsiMetaSidebarComponent({
     dataVersion,
     clinicalRows,
     onHide,
+    imageNotice,
 }: {
     width: number;
     showImageProperties: boolean;
@@ -317,6 +403,11 @@ function WsiMetaSidebarComponent({
     clinicalRows?: ReadonlyArray<MetaRow>;
     /** Shows a header button that hides the sidebar. */
     onHide?: () => void;
+    /**
+     * The deployment's terms for the images, shown under the header as a
+     * dismissible callout; unset or blank shows nothing.
+     */
+    imageNotice?: string;
 }) {
     // Keep the version in the component's props so React.memo observes
     // staged molecular/CNA/SV updates even when the sample object is mutated
@@ -348,6 +439,12 @@ function WsiMetaSidebarComponent({
                 onHide={onHide}
                 hideTestId="wsi-metadata-hide"
             />
+            {imageNotice?.trim() && (
+                <ImageNotice
+                    key={imageNotice.trim()}
+                    notice={imageNotice.trim()}
+                />
+            )}
             <SbSection id="imageProperties" title="Image properties">
                 {showImageProperties ? (
                     <MetaTable rows={wsiRows} />

@@ -19,9 +19,14 @@ import {
 import LoadingIndicator from 'shared/components/loadingIndicator/LoadingIndicator';
 import { SimpleGetterLazyMobXTableApplicationDataStore } from '../../../shared/lib/ILazyMobXTableApplicationDataStore';
 import { logScalePossibleForProfile } from 'shared/components/plots/PlotsTabUtils';
+import { fetchAlreadyLogScaled } from 'shared/lib/LogScaleUtils';
 import CoExpressionPlot, { ICoExpressionPlotProps } from './CoExpressionPlot';
 import { MobxPromise, remoteData } from 'cbioportal-frontend-commons';
-import { computePlotData, requestAllDataMessage } from './CoExpressionVizUtils';
+import {
+    computePlotData,
+    logScaleOptionAvailable,
+    requestAllDataMessage,
+} from './CoExpressionVizUtils';
 import { Button } from 'react-bootstrap';
 import { CoExpressionCache } from './CoExpressionTab';
 import { bind } from 'bind-decorator';
@@ -313,6 +318,8 @@ export default class CoExpressionViz extends React.Component<
             if (promises.mutationX) ret.push(promises.mutationX);
             if (promises.molecularY) ret.push(promises.molecularY);
             if (promises.mutationY) ret.push(promises.mutationY);
+            // the plot needs to know whether it may log-transform the values
+            ret.push(this.alreadyLogScaled);
 
             return ret;
         },
@@ -365,6 +372,49 @@ export default class CoExpressionViz extends React.Component<
         },
     });
 
+    // Whether the values of each axis are already log-transformed, in which
+    // case the plot doesn't offer to log-transform them again.
+    readonly alreadyLogScaled = remoteData<{ x: boolean; y: boolean }>(
+        {
+            await: () => {
+                const promises = this.getPlotDataPromises(
+                    this.highlightedCoExpression
+                );
+                return promises.molecularY
+                    ? [promises.molecularX, promises.molecularY]
+                    : [promises.molecularX];
+            },
+            invoke: async () => {
+                const promises = this.getPlotDataPromises(
+                    this.highlightedCoExpression
+                );
+                const axisAlreadyLogScaled = (
+                    profile: MolecularProfile,
+                    data: MobxPromise<any> | undefined
+                ) =>
+                    data &&
+                    logScalePossibleForProfile(profile.molecularProfileId)
+                        ? fetchAlreadyLogScaled(
+                              [profile],
+                              data.result as NumericGeneMolecularData[]
+                          )
+                        : Promise.resolve(false);
+                const [x, y] = await Promise.all([
+                    axisAlreadyLogScaled(
+                        this.props.profileX,
+                        promises.molecularX
+                    ),
+                    axisAlreadyLogScaled(
+                        this.props.profileY,
+                        promises.molecularY
+                    ),
+                ]);
+                return { x, y };
+            },
+        },
+        { x: false, y: false }
+    );
+
     @computed get plotShowMutations() {
         return (
             this.props.plotState.plotShowMutations && this.showMutationControls
@@ -380,12 +430,16 @@ export default class CoExpressionViz extends React.Component<
     }
 
     @computed get showLogScaleControls() {
-        const profileXId = this.props.profileX.molecularProfileId.toLowerCase();
-        const profileYId = this.props.profileY.molecularProfileId.toLowerCase();
-        return (
-            logScalePossibleForProfile(profileXId) ||
-            logScalePossibleForProfile(profileYId)
-        );
+        return logScaleOptionAvailable([
+            {
+                molecularProfileId: this.props.profileX.molecularProfileId,
+                alreadyLogScaled: this.alreadyLogScaled.result!.x,
+            },
+            {
+                molecularProfileId: this.props.profileY.molecularProfileId,
+                alreadyLogScaled: this.alreadyLogScaled.result!.y,
+            },
+        ]);
     }
 
     private get requestAllDataButton() {

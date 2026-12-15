@@ -936,6 +936,7 @@ export function tabs(
                     patientViewPageStore={pageComponent.patientViewPageStore}
                     sampleManager={sampleManager}
                     hasEmbeddingsFeatureFlag={hasEmbeddingsFlag}
+                    urlWrapper={pageComponent.urlWrapper}
                 />
             </MSKTab>
         );

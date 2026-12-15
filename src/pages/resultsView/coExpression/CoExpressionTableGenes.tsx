@@ -180,6 +180,10 @@ export default class CoExpressionTableGenes extends React.Component<
                         float: 'left',
                         display: 'flex',
                         flexDirection: 'row',
+                        position: 'relative',
+                        // above the table's sticky header (z-index 10) so the open menu isn't covered,
+                        // and below the profile menus in CoExpressionTab (z-index 20 and 25)
+                        zIndex: 15,
                     }}
                 >
                     <div style={{ width: 180 }}>

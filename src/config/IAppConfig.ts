@@ -159,6 +159,8 @@ export interface IServerConfig {
      * origin such as /wsi). Empty or unset hides the slide viewer.
      */
     wsi_tile_server_url: string | null;
+    /** Terms for the slide images, shown in the slide viewer's Details sidebar; empty hides it. */
+    wsi_image_notice: string | null;
     query_product_limit: number;
     clinical_attribute_product_limit: number;
     dat_method: string;

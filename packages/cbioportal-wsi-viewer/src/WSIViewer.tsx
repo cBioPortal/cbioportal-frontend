@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { getWsiViewerRuntime } from './wsiViewerConfig';
 import { observer } from 'mobx-react';
 import {
     observable,
@@ -1981,6 +1982,7 @@ export default class WSIViewer extends React.Component<WsiViewerProps, {}> {
                             mutationDataStatus={this.mutationDataStatus}
                             dataVersion={this.hierarchyDataVersion}
                             width={this.sidebarWidth}
+                            imageNotice={getWsiViewerRuntime().imageNotice}
                             showImageProperties={
                                 !!this.viewerState.selectedMeta
                             }
