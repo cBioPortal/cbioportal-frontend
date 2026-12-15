@@ -146,3 +146,166 @@ describe('translate with domains', () => {
         expect(codes(r.errors)).toEqual(['DOMAIN_AMBIGUOUS']);
     });
 });
+
+type OqlSubmission = {
+    oql: string;
+    domains?: {
+        trackIndex: number;
+        geneIndex?: number;
+        alterationIndex: number;
+        domain: string;
+    }[];
+};
+
+function modelSubmitsOql(...submissions: OqlSubmission[]) {
+    submissions.forEach((submission, i) =>
+        generate.mockResolvedValueOnce({
+            usage: { inputTokenDetails: {}, outputTokens: 0 },
+            toolCalls: [
+                {
+                    toolCallId: `oql-call${i}`,
+                    toolName: 'submit_oql',
+                    input: submission,
+                },
+            ],
+            finishReason: 'tool-calls',
+            text: '',
+            response: { messages: [] },
+        })
+    );
+}
+
+const runOql = (prompt: string) =>
+    translate({ prompt, portal: 'https://portal.test', mode: 'oql' });
+
+describe('OQL-mode domain annotations', () => {
+    it('attaches domains to ordinary tracks', async () => {
+        modelSubmitsOql({
+            oql: 'EGFR: MUT;\nTP53: MUT;',
+            domains: [
+                { trackIndex: 0, alterationIndex: 0, domain: 'kinase' },
+                { trackIndex: 1, alterationIndex: 0, domain: 'DNA-binding' },
+            ],
+        });
+
+        const r = await runOql(
+            'EGFR kinase mutations and TP53 DNA-binding mutations'
+        );
+
+        expect(r.kind).toBe('ok');
+        if (r.kind === 'ok') {
+            expect(r.oql).toContain('EGFR');
+            expect(r.oql).toContain('TP53');
+            expect(r.oql).not.toContain('DOMAIN');
+        }
+        expect(r.oql).toContain('713-965');
+        expect(r.oql).toContain('95-288');
+    });
+
+    it('asks the model to repair a merged-track annotation missing geneIndex', async () => {
+        modelSubmitsOql(
+            {
+                oql: '[EGFR TP53: MUT;]',
+                domains: [
+                    { trackIndex: 0, alterationIndex: 0, domain: 'kinase' },
+                ],
+            },
+            {
+                oql: '[EGFR TP53: MUT;]',
+                domains: [
+                    {
+                        trackIndex: 0,
+                        geneIndex: 1,
+                        alterationIndex: 0,
+                        domain: 'kinase',
+                    },
+                ],
+            }
+        );
+
+        const r = await runOql('EGFR kinase mutations, merged with TP53');
+
+        expect(r.trace[0].ok).toBe(false);
+        expect((r.trace[0].output as any).errors[0].code).toBe(
+            'DOMAIN_ANNOTATION_INVALID'
+        );
+    });
+
+    it('does not partially apply when one annotation is invalid', async () => {
+        modelSubmitsOql(
+            {
+                oql: 'EGFR: MUT;\nTP53: MUT;',
+                domains: [
+                    { trackIndex: 0, alterationIndex: 0, domain: 'kinase' },
+                    { trackIndex: 9, alterationIndex: 0, domain: 'DNA-binding' },
+                ],
+            },
+            { oql: 'EGFR: MUT;\nTP53: MUT;' }
+        );
+
+        const r = await runOql('EGFR kinase and TP53 DNA-binding');
+
+        expect(r.trace[0].ok).toBe(false);
+        expect(r.kind).toBe('ok');
+        if (r.kind === 'ok') {
+            expect(r.oql).not.toContain('713-965');
+            expect(r.oql).not.toContain('95-288');
+        }
+    });
+
+    it('rejects domain annotations on non-mutation alterations', async () => {
+        modelSubmitsOql(
+            {
+                oql: 'EGFR: AMP;',
+                domains: [
+                    { trackIndex: 0, alterationIndex: 0, domain: 'kinase' },
+                ],
+            },
+            { oql: 'EGFR: AMP;' }
+        );
+
+        const r = await runOql('EGFR kinase amplification');
+
+        expect((r.trace[0].output as any).errors[0].message).toMatch(
+            /only target mutation/
+        );
+    });
+
+    it('rejects duplicate annotations on one alteration', async () => {
+        modelSubmitsOql(
+            {
+                oql: 'EGFR: MUT;',
+                domains: [
+                    { trackIndex: 0, alterationIndex: 0, domain: 'kinase' },
+                    { trackIndex: 0, alterationIndex: 0, domain: 'Pkinase' },
+                ],
+            },
+            { oql: 'EGFR: MUT;' }
+        );
+
+        const r = await runOql('EGFR kinase mutations');
+
+        expect((r.trace[0].output as any).errors[0].message).toMatch(
+            /only one domain/
+        );
+    });
+
+    it('rejects an out-of-range alteration index', async () => {
+        modelSubmitsOql(
+            {
+                oql: 'EGFR: MUT;',
+                domains: [
+                    { trackIndex: 0, alterationIndex: 5, domain: 'kinase' },
+                ],
+            },
+            { oql: 'EGFR: MUT;' }
+        );
+
+        const r = await runOql('EGFR kinase mutations');
+
+        expect(r.trace[0].ok).toBe(false);
+        expect((r.trace[0].output as any).errors[0].code).toBe(
+            'DOMAIN_ANNOTATION_INVALID'
+        );
+    });
+});
