@@ -262,6 +262,7 @@ export async function installFoundationMocks(
                 body: JSON.stringify([]),
             })
     );
+    // The smoke study has no molecular profiles.
     await page.route(`**/api/studies/${STUDY_ID}/molecular-profiles**`, route =>
         route.fulfill({
             status: 200,

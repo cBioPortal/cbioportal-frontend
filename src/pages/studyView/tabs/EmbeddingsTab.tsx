@@ -90,6 +90,19 @@ function mapParamName(panelIndex: number): string {
 // Shared across all panels - a single URL param, not a per-panel slot.
 const TOOLTIP_FIELDS_PARAM = 'embeddings_tooltip_fields';
 
+const TOOLBAR_ICON_STYLE: React.CSSProperties = {
+    marginRight: '4px',
+    fontSize: '11px',
+    display: 'block',
+};
+
+// Trims the label's box to its capital letters, so centring it against the
+// icon lines the icon up with the letters in any font, not with a line box
+// whose extra space above and below differs between fonts.
+const TOOLBAR_LABEL_STYLE = {
+    textBox: 'trim-both cap alphabetic',
+} as React.CSSProperties;
+
 // Splits the tab into 1-4 independent panels, each with its own map/color-by/tooltip state synced to its own URL params.
 @observer
 export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
@@ -164,6 +177,8 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
     // Increments on "Clear" - every panel resets its own filters in
     // response (see EmbeddingsPanel.componentDidUpdate).
     @observable private sharedClearFilterRequestId = 0;
+    // Increments on "Fit"; every panel reframes its map in response.
+    @observable private sharedFitRequestId = 0;
 
     constructor(props: IEmbeddingsTabProps) {
         super(props);
@@ -202,6 +217,11 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
     @action.bound
     private onSharedSelectionModeChange(mode: 'none' | 'lasso') {
         this.sharedSelectionMode = mode;
+    }
+
+    @action.bound
+    private onFitAll() {
+        this.sharedFitRequestId += 1;
     }
 
     @action.bound
@@ -541,6 +561,7 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
                             clearFilterRequestId={
                                 this.sharedClearFilterRequestId
                             }
+                            fitRequestId={this.sharedFitRequestId}
                             primaryViewStateHolder={this.primaryViewStateHolder}
                             onPrimaryViewStateChange={this.setPrimaryViewState}
                             isLockedToPrimary={this.sharedLockToPrimary}
@@ -629,12 +650,9 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
                         >
                             <i
                                 className="fa-regular fa-hand"
-                                style={{
-                                    marginRight: '4px',
-                                    fontSize: '11px',
-                                }}
+                                style={TOOLBAR_ICON_STYLE}
                             ></i>
-                            Pan
+                            <span style={TOOLBAR_LABEL_STYLE}>Pan</span>
                         </button>
                         <button
                             data-test="embeddings-select-button"
@@ -671,11 +689,35 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
                                 strokeLinecap="round"
                                 strokeLinejoin="round"
                                 strokeDasharray="4,4"
-                                style={{ marginRight: '4px' }}
+                                style={TOOLBAR_ICON_STYLE}
                             >
                                 <path d="M3 8c0-3 2-5 6-5s8 2 10 6c2 4 1 8-2 10s-7 2-10 0S1 13 3 8Z" />
                             </svg>
-                            Select
+                            <span style={TOOLBAR_LABEL_STYLE}>Select</span>
+                        </button>
+                        <button
+                            data-test="embeddings-fit-button"
+                            onClick={this.onFitAll}
+                            style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                padding: '4px 8px',
+                                fontSize: '11px',
+                                border: 'none',
+                                borderLeft: '1px solid #ddd',
+                                borderRadius: '0 3px 3px 0',
+                                cursor: 'pointer',
+                                backgroundColor: 'transparent',
+                                color: '#333',
+                            }}
+                            title="Fit the whole map in view"
+                        >
+                            <i
+                                className="fa-solid fa-expand"
+                                style={TOOLBAR_ICON_STYLE}
+                            ></i>
+                            <span style={TOOLBAR_LABEL_STYLE}>Fit</span>
                         </button>
                     </div>
 

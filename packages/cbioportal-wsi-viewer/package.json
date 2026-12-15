@@ -1,7 +1,7 @@
 {
   "name": "cbioportal-wsi-viewer",
   "description": "Whole slide image (WSI) viewer for cBioPortal pathology slides: an OpenSeadragon-based viewer plus slide navigation, metadata panels and tile-server URL helpers",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "main": "dist/index.js",
   "module": "dist/es/index.js",
@@ -53,7 +53,8 @@
     "mobx": "^6.0.0",
     "mobx-react": "^6.0.0 || ^7.0.0",
     "react": "^16.8.0 || ^17.0.0 || ^18.0.0",
-    "react-dom": "^16.8.0 || ^17.0.0 || ^18.0.0"
+    "react-dom": "^16.8.0 || ^17.0.0 || ^18.0.0",
+    "react-mutation-mapper": "workspace:*"
   },
   "dependencies": {
     "openseadragon": "6.0.2"

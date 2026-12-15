@@ -7,6 +7,7 @@ import { GenesetMolecularData } from 'cbioportal-ts-api-client';
 import { CoverageInformation } from '../../../shared/lib/GenePanelUtils';
 import { isSampleProfiled } from '../../../shared/lib/isSampleProfiled';
 import { isNotGermlineMutation } from 'shared/lib/MutationUtils';
+import { logScalePossibleForProfile } from 'shared/components/plots/PlotsTabUtils';
 
 const nonBreakingSpace = '\xa0';
 export function requestAllDataMessage(hugoGeneSymbol: string) {
@@ -164,4 +165,17 @@ export function computePlotData(
         }
     }
     return ret;
+}
+
+// The log scale option of the plot log-transforms the RNA-seq values. It isn't
+// offered if any of them are already log-transformed.
+export function logScaleOptionAvailable(
+    axes: { molecularProfileId: string; alreadyLogScaled: boolean }[]
+): boolean {
+    const rnaSeqAxes = axes.filter(axis =>
+        logScalePossibleForProfile(axis.molecularProfileId)
+    );
+    return (
+        rnaSeqAxes.length > 0 && !rnaSeqAxes.some(axis => axis.alreadyLogScaled)
+    );
 }

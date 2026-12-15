@@ -7,7 +7,6 @@ import {
     ColoringMenuOmnibarGroup,
 } from 'shared/components/plots/PlotsTabTypes';
 import { Gene, ClinicalAttribute } from 'cbioportal-ts-api-client';
-import { TooltipDropdown } from 'shared/components/embeddings/controls/TooltipDropdown';
 import { SelectionList } from 'shared/components/embeddings/controls/SelectionList';
 import { MapSelectionSummary } from 'shared/components/embeddings/state/MapSelection';
 
@@ -19,7 +18,7 @@ export interface EmbeddingControlStackProps {
 
     // Gated while waiting on data to resolve a URL-driven selection, to
     // avoid flashing the wrong default.
-    showMapColorTooltipControls: boolean;
+    showMapColorControls: boolean;
     // False when EmbeddingsTab renders the Map dropdown itself instead
     // (single-panel, or multi-panel with Lock Map on). Defaults to true.
     showMapInControlStack?: boolean;
@@ -50,14 +49,6 @@ export interface EmbeddingControlStackProps {
     onStructuralVariantToggle: (enabled: boolean) => void;
     onMrnaToggle: (enabled: boolean) => void;
 
-    // Tooltip fields
-    tooltipFieldGroups: {
-        label: string;
-        options: { value: string; label: string }[];
-    }[];
-    selectedTooltipFields: Set<string>;
-    onTooltipFieldsChange: (fields: Set<string>) => void;
-
     // Selections, one per lasso.
     selections: MapSelectionSummary[];
     onRemoveSelection: (id: number) => void;
@@ -68,7 +59,6 @@ export interface EmbeddingControlStackProps {
     selectionsEmptyHint?: string;
 
     // Pan/Select lives in EmbeddingsTab's top bar, not here.
-    onCenter: () => void;
     isLockedToPrimary: boolean;
     onToggleLockedToPrimary: () => void;
     isMapLocked: boolean;
@@ -94,7 +84,7 @@ const ROW_LABEL_STYLE: React.CSSProperties = {
     lineHeight: '12px',
 };
 
-// Bordered, compact react-select look shared by Map/Color by/Tooltip.
+// Bordered, compact react-select look shared by Map/Color by.
 const SELECT_STYLES = {
     control: (base: any) => ({
         ...base,
@@ -119,7 +109,7 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
     mapOptions,
     selectedMapOption,
     onMapChange,
-    showMapColorTooltipControls,
+    showMapColorControls,
     showMapInControlStack = true,
     genes,
     onColorByReached,
@@ -142,9 +132,6 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
     onCopyNumberToggle,
     onStructuralVariantToggle,
     onMrnaToggle,
-    tooltipFieldGroups,
-    selectedTooltipFields,
-    onTooltipFieldsChange,
     selections,
     onRemoveSelection,
     onRenameSelection,
@@ -152,7 +139,6 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
     onCompareSelections,
     isComparingSelections,
     selectionsEmptyHint,
-    onCenter,
     isLockedToPrimary,
     onToggleLockedToPrimary,
     isMapLocked,
@@ -161,8 +147,7 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
     panelCount,
     onSetPanelCount,
 }) => {
-    // Tooltip fields/panel count are shared, so only the first panel
-    // shows them.
+    // The panel count is shared, so only the first panel shows it.
     const isPrimaryPanel = panelIndex === 1;
 
     return (
@@ -175,7 +160,7 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
                 flexShrink: 0,
             }}
         >
-            {showMapColorTooltipControls && showMapInControlStack && (
+            {showMapColorControls && showMapInControlStack && (
                 <div style={{ width: '190px' }}>
                     <span style={ROW_LABEL_STYLE}>Map</span>
                     <Select
@@ -189,7 +174,7 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
                 </div>
             )}
 
-            {showMapColorTooltipControls && (
+            {showMapColorControls && (
                 <div
                     style={{ width: '190px' }}
                     onMouseEnter={onColorByReached}
@@ -225,19 +210,6 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
                 </div>
             )}
 
-            {showMapColorTooltipControls && isPrimaryPanel && (
-                <div style={{ width: '190px' }}>
-                    <span style={ROW_LABEL_STYLE}>Tooltip</span>
-                    <TooltipDropdown
-                        selectedFields={selectedTooltipFields}
-                        onSelectionChange={onTooltipFieldsChange}
-                        options={tooltipFieldGroups}
-                        hideLabel
-                        selectStyles={SELECT_STYLES}
-                    />
-                </div>
-            )}
-
             <SelectionList
                 selections={selections}
                 onRemove={onRemoveSelection}
@@ -247,28 +219,6 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
                 isComparing={isComparingSelections}
                 emptyHint={selectionsEmptyHint}
             />
-
-            {isPrimaryPanel && (
-                <div>
-                    <span style={{ ...ROW_LABEL_STYLE, paddingLeft: '2px' }}>
-                        Viewport
-                    </span>
-                    <button
-                        onClick={onCenter}
-                        style={{
-                            ...BOX_STYLE,
-                            display: 'block',
-                            width: '100%',
-                            marginTop: '2px',
-                            padding: '4px 8px',
-                            fontSize: '11px',
-                            cursor: 'pointer',
-                        }}
-                    >
-                        Center
-                    </button>
-                </div>
-            )}
 
             {isPrimaryPanel && (
                 <div>
