@@ -645,11 +645,16 @@ export class PatientViewPlotsStore {
         };
     }
 
-    // Short cohort name, e.g. "Breast Cancer" or "All samples".
+    // Short cohort name, e.g. "Breast Cancer". The "all" cohort is "All
+    // other samples" when plotted next to other cohorts, since it then leaves
+    // out their samples, and "All samples" on its own.
     cohortModeLabel(mode: ReferenceCohortMode): string {
-        return mode === 'all'
-            ? 'All samples'
-            : this.cohortModeClinicalValues(mode).join(' or ');
+        if (mode !== 'all') {
+            return this.cohortModeClinicalValues(mode).join(' or ');
+        }
+        return this.activeReferenceCohortModes.length > 1
+            ? 'All other samples'
+            : 'All samples';
     }
 
     // Replaces the reference-cohort selection, kept in display order; an
@@ -676,9 +681,10 @@ export class PatientViewPlotsStore {
         []
     );
 
-    // Samples of each active reference cohort, in display order: the whole
-    // study for "all", otherwise the study's samples sharing the patient's
-    // cancer type (detailed), resolved server-side.
+    // Samples of each active reference cohort, in display order: the study's
+    // samples sharing the patient's cancer type (detailed), resolved
+    // server-side, and for "all" the study's samples outside every other
+    // active cohort.
     readonly referenceCohortSamples = remoteData<
         { mode: ReferenceCohortMode; samples: Sample[] }[]
     >(
@@ -687,8 +693,8 @@ export class PatientViewPlotsStore {
                 this.allSamplesInStudy,
                 this.parentStore.clinicalDataForSamples,
             ],
-            invoke: () =>
-                Promise.all(
+            invoke: async () => {
+                const cohorts = await Promise.all(
                     this.activeReferenceCohortModes.map(async mode => ({
                         mode,
                         samples:
@@ -705,7 +711,24 @@ export class PatientViewPlotsStore {
                                       }
                                   ),
                     }))
-                ),
+                );
+                const inOtherCohorts = new Set(
+                    _.flatMap(
+                        cohorts.filter(c => c.mode !== 'all'),
+                        c => c.samples.map(s => s.sampleId)
+                    )
+                );
+                return cohorts.map(c =>
+                    c.mode === 'all'
+                        ? {
+                              mode: c.mode,
+                              samples: c.samples.filter(
+                                  s => !inOtherCohorts.has(s.sampleId)
+                              ),
+                          }
+                        : c
+                );
+            },
         },
         []
     );
