@@ -10,6 +10,7 @@ import {
     formatLogOddsRatio,
     formatPValue,
     formatQValueWithStyle,
+    getCountsText,
     getData,
     getFilteredData,
     getTrackPairsCountText,
@@ -299,8 +300,50 @@ describe('MutualExclusivityUtil', () => {
             );
         });
 
-        it('returns Infinity for 5, 0 ,1, 0', () => {
-            assert.equal(calculateLogOddsRatio(5, 0, 1, 0), Infinity);
+        it('is undefined when one of the tracks has no altered samples', () => {
+            assert.isNaN(calculateLogOddsRatio(5, 0, 1, 0));
+        });
+
+        it('is undefined when one of the tracks has only altered samples', () => {
+            assert.isNaN(calculateLogOddsRatio(0, 0, 1, 5));
+        });
+
+        it('returns Infinity when the tracks are never altered separately', () => {
+            assert.equal(calculateLogOddsRatio(5, 0, 1, 3), Infinity);
+        });
+
+        it('returns -Infinity when the tracks are never altered together', () => {
+            assert.equal(calculateLogOddsRatio(5, 2, 1, 0), -Infinity);
+        });
+    });
+
+    describe('track pair without a defined log odds ratio', () => {
+        const { ALTERED, UNALTERED } = AlteredStatus;
+        // BRAF is not altered in any sample
+        const data = getData({
+            KRAS: [ALTERED, UNALTERED, UNALTERED, ALTERED],
+            BRAF: [UNALTERED, UNALTERED, UNALTERED, UNALTERED],
+        });
+
+        it('has no tendency', () => {
+            assert.equal(data[0].association, 'NA');
+            assert.equal(formatLogOddsRatio(data[0].logOddsRatio), 'NA');
+        });
+
+        it('is not counted as mutually exclusive or co-occurrent', () => {
+            assert.equal(
+                mount(getCountsText(data)).text(),
+                'The query contains no track pair with mutually exclusive ' +
+                    'alterations, and no track pair with co-occurrent alterations.'
+            );
+        });
+
+        it('is only listed when the pairs are not limited to one tendency', () => {
+            assert.lengthOf(getFilteredData(data, true, true, false), 1);
+            assert.lengthOf(getFilteredData(data, true, false, false), 0);
+            assert.lengthOf(getFilteredData(data, false, true, false), 0);
+            assert.lengthOf(getFilteredData(data, false, false, false), 0);
+            assert.lengthOf(getFilteredData(data, true, true, true), 0);
         });
     });
 

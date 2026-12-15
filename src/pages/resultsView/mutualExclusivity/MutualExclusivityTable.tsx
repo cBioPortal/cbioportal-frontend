@@ -174,7 +174,8 @@ export default class MutualExclusivityTable extends React.Component<
                     Both) / (A Not B * B Not A)
                 </span>
             ),
-            sortBy: (d: MutualExclusivity) => d.logOddsRatio,
+            sortBy: (d: MutualExclusivity) =>
+                Number.isNaN(d.logOddsRatio) ? null : d.logOddsRatio,
             download: (d: MutualExclusivity) =>
                 formatLogOddsRatio(d.logOddsRatio),
         };
@@ -221,6 +222,10 @@ export default class MutualExclusivityTable extends React.Component<
                     <tr>
                         <td>Log2 ratio &lt;= 0</td>
                         <td>: Tendency towards mutual exclusivity</td>
+                    </tr>
+                    <tr>
+                        <td>NA</td>
+                        <td>: A or B is altered in none or all samples</td>
                     </tr>
                     <tr>
                         <td>q-Value &lt; 0.05</td>

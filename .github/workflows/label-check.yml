@@ -32,11 +32,19 @@ jobs:
 
       - name: Check Labels
         id: check_labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          # Labels come from the event payload: no API call (unauthenticated calls get
-          # rate-limited), and it holds the labels as of this event.
+          # Read the PR's current labels, so a run that starts late (a fork PR's run
+          # approved after labels were added) or is re-run sees them. The authenticated
+          # token avoids the rate limit on anonymous calls. If the call fails, fall back
+          # to the labels in the event payload.
           # One label per line, so labels with spaces (e.g. "style tweak") stay whole.
-          PR_LABELS_STRING=$(jq -r '.pull_request.labels[].name' "$GITHUB_EVENT_PATH")
+          if ! PR_LABELS_STRING=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels?per_page=100" --jq '.[].name'); then
+            echo "Could not read the PR's current labels; using the labels in the event payload."
+            PR_LABELS_STRING=$(jq -r '.pull_request.labels[].name' "$GITHUB_EVENT_PATH")
+          fi
           mapfile -t PR_LABELS <<< "$PR_LABELS_STRING"
 
           mapfile -t AVAILABLE_LABELS < labels.txt

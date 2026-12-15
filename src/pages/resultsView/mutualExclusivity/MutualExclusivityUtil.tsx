@@ -14,6 +14,9 @@ export enum AlteredStatus {
 }
 
 export function calculateAssociation(logOddsRatio: number): string {
+    if (Number.isNaN(logOddsRatio)) {
+        return 'NA';
+    }
     return logOddsRatio > 0 ? 'Co-occurrence' : 'Mutual exclusivity';
 }
 
@@ -71,15 +74,14 @@ export function calculateAdjustedPValue(pValue: number, count: number): number {
     return value > 1 ? 1 : value;
 }
 
+// Returns NaN (0 / 0) when a track is altered in none or in all of the samples.
+// There is no association to measure in that case.
 export function calculateLogOddsRatio(
     a: number,
     b: number,
     c: number,
     d: number
 ): number {
-    if (a * d === 0 && b * c === 0) {
-        return Infinity;
-    }
     return Math.log2((a * d) / (b * c));
 }
 
@@ -227,6 +229,9 @@ export function getFilteredData(
 ): MutualExclusivity[] {
     return data.filter(mutualExclusivity => {
         let result = false;
+        if (Number.isNaN(mutualExclusivity.logOddsRatio)) {
+            result = mutualExclusivityFilter && coOccurenceFilter;
+        }
         if (mutualExclusivityFilter) {
             result = result || mutualExclusivity.logOddsRatio <= 0;
         }
@@ -253,7 +258,9 @@ export function formatQValueWithStyle(pValue: number): JSX.Element {
 }
 
 export function formatLogOddsRatio(logOddsRatio: number): string {
-    if (logOddsRatio < -3) {
+    if (Number.isNaN(logOddsRatio)) {
+        return 'NA';
+    } else if (logOddsRatio < -3) {
         return '<-3';
     } else if (logOddsRatio > 3) {
         return '>3';

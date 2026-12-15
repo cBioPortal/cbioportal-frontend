@@ -1046,7 +1046,9 @@ export function parseGeneticInput(
                             }
                         }
 
-                        const lcMutationType = parsedMutation.constr_val!.toLowerCase();
+                        // Types such as "MUT" or "DRIVER" name no mutation type
+                        const lcMutationType =
+                            parsedMutation.constr_val?.toLowerCase() || '';
 
                         if (
                             [
@@ -1070,7 +1072,7 @@ export function parseGeneticInput(
                 return ret as OncoprinterGeneticInputLineType2;
             } else {
                 throw new Error(
-                    `${errorPrefix}input lines must have either 1, 4, 6, or 7 columns.`
+                    `${errorPrefix}input lines must have either 1, 4, 5, 6, or 7 columns.`
                 );
             }
         });
