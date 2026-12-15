@@ -79,11 +79,12 @@ export type HazardRatioInformation = {
         hazardRatio: number;
     }[];
     name: string;
+    groupIndex: number;
 };
 
-export type HazardInformationLegend = {
-    name: string;
-    hazardInformation: string;
+export type GroupHazardRatios = {
+    group: AnalysisGroup;
+    hazardInformation: HazardRatioInformation['hazardInformation'];
 };
 
 export type RiskPerGroup = {
@@ -437,56 +438,32 @@ export default class SurvivalChartExtended
     }
 
     @computed get getOrderGroups() {
-        const selectedGroup = this.analysisGroupsWithData.filter(
-            item => item.legendText == this._controlGroup!.value
+        const [controlGroup, otherGroups] = _.partition(
+            this.analysisGroupsWithData,
+            group => group.value === this._controlGroup.value
         );
-        const unSelectedGroup = this.analysisGroupsWithData.filter(
-            item => item.legendText !== this._controlGroup!.value
-        );
-        return [...selectedGroup, ...unSelectedGroup];
+        return [...controlGroup, ...otherGroups];
     }
 
-    @computed get hazardRatioGroups(): HazardRatioInformation[] | null {
-        if (
-            this.analysisGroupsWithData.length > 1 &&
-            _.every(
-                this.analysisGroupsWithData,
-                group =>
-                    this.props.sortedGroupedSurvivals[group.value].length >
-                    MIN_GROUP_SIZE_FOR_LOGRANK
-            )
-        ) {
-            return calculatePairWiseHazardRatio(
-                this._controlGroup.value,
-                ...this.analysisGroupsWithData.map(group => {
-                    return this.props.sortedGroupedSurvivals[group.value];
-                })
-            );
-        } else {
-            if (this.analysisGroupsWithData.length > 1) {
-                // remove the groups with too low sample size
-                const reorderedGroup = this.getOrderGroups;
-                const groupsMeetingSampleSize = reorderedGroup
-                    .map(item => {
-                        if (
-                            this.props.sortedGroupedSurvivals[item.value]
-                                .length > MIN_GROUP_SIZE_FOR_LOGRANK
-                        ) {
-                            return item;
-                        }
-                    })
-                    .filter(group => group !== undefined);
-
-                return calculatePairWiseHazardRatio(
-                    this._controlGroup.value,
-                    ...groupsMeetingSampleSize.map(group => {
-                        return this.props.sortedGroupedSurvivals[group!.value];
-                    })
-                );
-            } else {
-                return null;
-            }
+    // Both the array and each `hazardInformation` list the groups in the same order
+    @computed get hazardRatioGroups(): GroupHazardRatios[] | null {
+        if (this.analysisGroupsWithData.length <= 1) {
+            return null;
         }
+        const groupsMeetingSampleSize = this.analysisGroupsWithData.filter(
+            group =>
+                this.props.sortedGroupedSurvivals[group.value].length >
+                MIN_GROUP_SIZE_FOR_LOGRANK
+        );
+        return calculatePairWiseHazardRatio(
+            this._controlGroup.value,
+            ...groupsMeetingSampleSize.map(
+                group => this.props.sortedGroupedSurvivals[group.value]
+            )
+        ).map(({ groupIndex, hazardInformation }) => ({
+            group: groupsMeetingSampleSize[groupIndex],
+            hazardInformation,
+        }));
     }
 
     @action logRankAtLandmarkPVal(threshold: number[]): number | null {
@@ -1011,62 +988,40 @@ export default class SurvivalChartExtended
         this._latestLandMarkPoint = value;
     }
 
+    private getHazardRatioLegendText(group: AnalysisGroup): string {
+        if (group.value === this._controlGroup.value) {
+            return 'Control';
+        }
+        const hazardRatioGroups = this.hazardRatioGroups!;
+        const controlIndex = hazardRatioGroups.findIndex(
+            item => item.group.value === this._controlGroup.value
+        );
+        const hazardRatio = hazardRatioGroups.find(
+            item => item.group.value === group.value
+        )?.hazardInformation[controlIndex];
+        if (!hazardRatio) {
+            return 'NA';
+        }
+        return (
+            `HR: ${hazardRatio.hazardRatio.toFixed(3)}` +
+            ` ( 95% CI: ${hazardRatio.lowerCI.toFixed(3)}` +
+            ` - ${hazardRatio.upperCI.toFixed(3)} )`
+        );
+    }
+
     @computed get legendWithHazardRatio() {
         if (this.hazardRatioGroups !== null) {
-            const conGroupIndex = this.availableGroups
-                .map(item => item.label)
-                .indexOf(this._controlGroup.value);
-            const hazardRatio = this.hazardRatioGroups.map(
-                (hr, i) =>
-                    ({
-                        name: this.props.analysisGroups.map(item => item.name)[
-                            i
-                        ],
-                        hazardInformation:
-                            '\n' +
-                            'HR: ' +
-                            hr.hazardInformation[
-                                conGroupIndex
-                            ].hazardRatio.toFixed(3) +
-                            ' ( 95% CI: ' +
-                            hr.hazardInformation[conGroupIndex].lowerCI.toFixed(
-                                3
-                            ) +
-                            ' - ' +
-                            hr.hazardInformation[conGroupIndex].upperCI.toFixed(
-                                3
-                            ) +
-                            ' )',
-                    } as HazardInformationLegend)
-            );
-            const legendInfoName = this.victoryLegendData.map(
-                (grp: any) => grp.name
-            );
-            const hazardRatioSorted = _.orderBy(hazardRatio, [
-                hazardRatio => legendInfoName.indexOf(hazardRatio.name),
-            ]);
-            const information = _.merge(
-                _.keyBy(this.victoryLegendData, 'name'),
-                _.keyBy(hazardRatioSorted, 'name')
-            );
-
-            const legendWithHR = Object.keys(information).map(
-                (item: string, i: number) => {
-                    return {
-                        name:
-                            i == 0
-                                ? information[item].name + '\nControl'
-                                : information[item].hazardInformation !==
-                                  undefined
-                                ? information[item].name +
-                                  information[item].hazardInformation
-                                : information[item].name + '\nNA',
-                        subName: 'Hazard ratio group',
-                        symbol: information[item].symbol,
-                    };
-                }
-            );
-            return legendWithHR;
+            // the legend data has one entry per group, in the order of getOrderGroups
+            return this.victoryLegendData.map((legendEntry: any, i: number) => {
+                const hazardRatio = this.getHazardRatioLegendText(
+                    this.getOrderGroups[i]
+                );
+                return {
+                    name: `${legendEntry.name}\n${hazardRatio}`,
+                    subName: 'Hazard ratio group',
+                    symbol: legendEntry.symbol,
+                };
+            });
         }
     }
 
@@ -1678,13 +1633,13 @@ export default class SurvivalChartExtended
                                     confidence interval)
                                 </i>{' '}
                             </td>
-                            {this.hazardRatioGroups!.map((grp, i) => (
-                                <td>{this.props.analysisGroups[i].name}</td>
+                            {this.hazardRatioGroups!.map(grp => (
+                                <td>{grp.group.name}</td>
                             ))}
                         </tr>
                         {this.hazardRatioGroups!.map((grp, i) => (
                             <tr>
-                                <td>{this.props.analysisGroups[i].name}</td>
+                                <td>{grp.group.name}</td>
                                 {this.hazardRatioGroups!.map((subgrp, k) => (
                                     <td>
                                         <b>

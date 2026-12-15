@@ -188,6 +188,7 @@ function _logRankTest(
         j, //groups
         t, //timeIndex
         O_E_table: {
+            groupIndex: number;
             expected: number;
             observed: number;
             dataByTimeTable: any;
@@ -207,7 +208,7 @@ function _logRankTest(
             r = expectedObservedEventNumber(allGroupsRes, group.tte, group.ev);
         //	(r.observed-r.expected)*(r.observed-r.expected)/r.expected, r.timeNumber);
         if (r.expected) {
-            O_E_table.push(r);
+            O_E_table.push({ ...r, groupIndex: i });
             O_minus_E_vector.push(r.observed - r.expected);
         }
     });
@@ -312,6 +313,8 @@ export function logRankTest(...survivalCurves: SurvivalCurveItem[][]) {
     return _logRankTest(survivalItems, groupsTte, groupsEv).pValue;
 }
 
+// Groups without expected events have no hazard ratio and are left out of the
+// result. `groupIndex` is the position of a group in `survivalCurves`.
 export function calculatePairWiseHazardRatio(
     controlGroup: string,
     ...survivalCurves: SurvivalCurveItem[][]
@@ -346,14 +349,13 @@ export function calculatePairWiseHazardRatio(
         groupsTte,
         groupsEv
     ).O_E_table;
-    const expectedObservedRatioGroups = expectedObservedEvents.map(
-        (entry, i) => ({
-            name: 'Group ' + i,
-            ratio: entry.observed / (entry.expected + 0.0001),
-            observed: entry.observed,
-            expected: entry.expected,
-        })
-    );
+    const expectedObservedRatioGroups = expectedObservedEvents.map(entry => ({
+        name: 'Group ' + entry.groupIndex,
+        groupIndex: entry.groupIndex,
+        ratio: entry.observed / (entry.expected + 0.0001),
+        observed: entry.observed,
+        expected: entry.expected,
+    }));
     const qnorm: number = 1.959963984540054;
     const controleGroup = expectedObservedRatioGroups.map(group => group.ratio);
     const expectedEventsControl = expectedObservedRatioGroups.map(
@@ -361,6 +363,7 @@ export function calculatePairWiseHazardRatio(
     );
     const hazardratio = expectedObservedRatioGroups.map(group => ({
         name: group.name,
+        groupIndex: group.groupIndex,
         ratio: controleGroup.map(
             (ratioControl: number, i: number) => group.ratio / ratioControl
         ),
@@ -370,6 +373,7 @@ export function calculatePairWiseHazardRatio(
     const confidenceInterval = hazardratio.map((subgrp, i) => {
         return {
             name: subgrp.name,
+            groupIndex: subgrp.groupIndex,
             hazardInformation: subgrp.ratio.map((hr, j) => {
                 return {
                     hazardRatio: hr,
