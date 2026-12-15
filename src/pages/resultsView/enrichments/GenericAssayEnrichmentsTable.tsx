@@ -5,7 +5,6 @@ import LazyMobXTable, {
 } from '../../../shared/components/lazyMobXTable/LazyMobXTable';
 import { observer } from 'mobx-react';
 import { computed, makeObservable } from 'mobx';
-import { formatSignificanceValueWithStyle } from 'shared/lib/FormatUtils';
 import { toConditionalPrecision } from 'shared/lib/NumberUtils';
 import styles from './styles.module.scss';
 import autobind from 'autobind-decorator';
@@ -19,7 +18,10 @@ import {
 import { ContinousDataPvalueTooltip } from './EnrichmentsUtil';
 import { DownloadControlOption } from 'cbioportal-frontend-commons';
 import { getServerConfig } from 'config/config';
-
+import {
+    formatSignificanceValueWithStyle,
+    toConditionalPrecisionWithMinimum,
+} from 'shared/lib/FormatUtils';
 export interface IGenericAssayEnrichmentTableProps {
     genericAssayType: string;
     visibleOrderedColumnNames?: string[];
@@ -117,7 +119,7 @@ export default class GenericAssayEnrichmentsTable extends React.Component<
             name: 'p-Value',
             render: (d: GenericAssayEnrichmentRow) => (
                 <span style={{ whiteSpace: 'nowrap' }}>
-                    {toConditionalPrecision(d.pValue, 3, 0.01)}
+                    {toConditionalPrecisionWithMinimum(d.pValue, 3, 0.01, -10)}
                 </span>
             ),
             tooltip: (
@@ -132,7 +134,7 @@ export default class GenericAssayEnrichmentsTable extends React.Component<
             name: 'q-Value',
             render: (d: GenericAssayEnrichmentRow) => (
                 <span style={{ whiteSpace: 'nowrap' }}>
-                    {formatSignificanceValueWithStyle(d.qValue)}
+                    {formatSignificanceValueWithStyle(d.qValue, -10)}
                 </span>
             ),
             tooltip: <span>Derived from Benjamini-Hochberg procedure</span>,
