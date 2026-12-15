@@ -2482,6 +2482,49 @@ describe('LazyMobXTable', () => {
             }
         });
 
+        it('caps the sticky table body at tableMaxHeight', () => {
+            const originalInnerHeight = window.innerHeight;
+            const rectStub = sinon
+                .stub(HTMLElement.prototype, 'getBoundingClientRect')
+                .callsFake(() => ({ top: 100 } as DOMRect));
+            const maxHeightOf = (table: ReactWrapper<any, any>) =>
+                table
+                    .find('.lazy-mobx-table-sticky-container')
+                    .first()
+                    .prop('style')!.maxHeight;
+            try {
+                (window as any).innerHeight = 1000;
+                const capped = mount(
+                    <Table
+                        columns={simpleColumns}
+                        data={simpleData}
+                        stickyPagination={true}
+                        tableMaxHeight="calc(100vh - 220px)"
+                    />
+                );
+                capped.update();
+                assert.equal(
+                    maxHeightOf(capped),
+                    'min(calc(100vh - 220px), 888px)'
+                );
+                capped.unmount();
+
+                const uncapped = mount(
+                    <Table
+                        columns={simpleColumns}
+                        data={simpleData}
+                        stickyPagination={true}
+                    />
+                );
+                uncapped.update();
+                assert.equal(maxHeightOf(uncapped), 888);
+                uncapped.unmount();
+            } finally {
+                rectStub.restore();
+                (window as any).innerHeight = originalInnerHeight;
+            }
+        });
+
         it('starts with 50 items per page', () => {
             let table = mount(
                 <Table

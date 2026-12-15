@@ -102,7 +102,8 @@ type LazyMobXTableProps<T> = {
     showPagination?: boolean;
     // used only when showPagination === true (show pagination at bottom otherwise)
     showPaginationAtTop?: boolean;
-    // keeps bottom pagination visible while the table body is scrolled
+    // keeps bottom pagination visible while the table body is scrolled: the
+    // body fills the viewport below the table, capped by tableMaxHeight if set
     stickyPagination?: boolean;
     paginationProps?: IPaginationControlsProps;
     enableHorizontalScroll?: boolean;
@@ -1145,10 +1146,7 @@ export default class LazyMobXTable<T> extends React.Component<
     }
 
     componentDidUpdate(prevProps: LazyMobXTableProps<T>) {
-        if (
-            this.props.stickyPagination !== prevProps.stickyPagination ||
-            this.props.tableMaxHeight !== prevProps.tableMaxHeight
-        ) {
+        if (this.props.stickyPagination !== prevProps.stickyPagination) {
             this.teardownStickyPaginationMeasurement();
             this.setupStickyPaginationMeasurement();
         } else {
@@ -1388,6 +1386,11 @@ export default class LazyMobXTable<T> extends React.Component<
         );
 
         if (this.props.stickyPagination && !this.props.showPaginationAtTop) {
+            const measuredHeight = this.state.stickyPaginationMaxHeight;
+            const stickyMaxHeight =
+                measuredHeight !== undefined && this.props.tableMaxHeight
+                    ? `min(${this.props.tableMaxHeight}, ${measuredHeight}px)`
+                    : measuredHeight ?? this.props.tableMaxHeight;
             return (
                 <div
                     className="lazy-mobx-table-sticky-container"
@@ -1396,9 +1399,8 @@ export default class LazyMobXTable<T> extends React.Component<
                         display: 'flex',
                         flexDirection: 'column',
                         overflow: 'hidden',
-                        ...(this.state.stickyPaginationMaxHeight !==
-                            undefined && {
-                            maxHeight: this.state.stickyPaginationMaxHeight,
+                        ...(stickyMaxHeight !== undefined && {
+                            maxHeight: stickyMaxHeight,
                         }),
                     }}
                 >
