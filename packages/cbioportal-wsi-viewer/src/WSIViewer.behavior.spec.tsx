@@ -1786,6 +1786,10 @@ describe('WSIViewer — loadHierarchy', () => {
                     node.props['data-testid'] === 'wsi-loading-spinner'
             );
         expect(spinners()).toHaveLength(1);
+        // ... and not the empty state, which would cover it.
+        expect(
+            JSON.stringify(TestRenderer.create(inst.render()).toJSON())
+        ).not.toContain('No viewable slides for this patient');
 
         frame!(0);
         await loaded;
