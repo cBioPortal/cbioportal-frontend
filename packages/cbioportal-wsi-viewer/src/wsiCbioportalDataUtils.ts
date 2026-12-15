@@ -498,6 +498,25 @@ export function fetchStructuralVariantData(
     });
 }
 
+/** Variant count queries per request: each is a count query on the server. */
+export const VARIANT_COUNT_BATCH_SIZE = 500;
+
+function chunks<T>(items: T[], size: number): T[][] {
+    const out: T[][] = [];
+    for (let start = 0; start < items.length; start += size) {
+        out.push(items.slice(start, start + size));
+    }
+    return out;
+}
+
+function flatten<T>(lists: T[][]): T[] {
+    const out: T[] = [];
+    for (const list of lists) {
+        for (const item of list) out.push(item);
+    }
+    return out;
+}
+
 export function variantCountKey(
     profileId: string,
     entrezGeneId: number,
@@ -546,13 +565,17 @@ export function fetchVariantCounts(
         query => variantCountKey(profileId, query.entrezGeneId, query.keyword),
         count => variantCountKey(profileId, count.entrezGeneId, count.keyword),
         missing =>
-            postJsonArray<VariantCountRecord>(
-                portalApiUrl(
-                    `api/molecular-profiles/${encodeURIComponent(
-                        profileId
-                    )}/variant-counts/fetch`
-                ),
-                missing
-            )
+            Promise.all(
+                chunks(missing, VARIANT_COUNT_BATCH_SIZE).map(batch =>
+                    postJsonArray<VariantCountRecord>(
+                        portalApiUrl(
+                            `api/molecular-profiles/${encodeURIComponent(
+                                profileId
+                            )}/variant-counts/fetch`
+                        ),
+                        batch
+                    )
+                )
+            ).then(results => flatten(results))
     );
 }

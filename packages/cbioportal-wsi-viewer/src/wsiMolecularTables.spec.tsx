@@ -5,6 +5,7 @@ import * as React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import {
     CnaTable,
+    MUTATION_ROW_LIMIT,
     MutationTable,
     StructuralVariantTable,
 } from './wsiMolecularTables';
@@ -50,6 +51,60 @@ const KRAS: MutationDetail = {
     cohortAlteredCount: 3,
     cohortProfiledCount: 120,
 };
+
+describe('MutationTable rows', () => {
+    const manyMutations = (n: number): MutationDetail[] =>
+        Array.from({ length: n }, (_, i) => ({
+            token: `G${i} X${i}`,
+            variantKey: `G${i}:${i}`,
+            gene: `G${i}`,
+            proteinChange: `X${i}`,
+        }));
+
+    it('shows the first MUTATION_ROW_LIMIT rows, then all on request', () => {
+        const n = MUTATION_ROW_LIMIT + 7;
+        render(
+            <MutationTable
+                sample={makeSample({ mutations: manyMutations(n) })}
+            />
+        );
+        const rows = () => document.querySelectorAll('tbody tr').length;
+        expect(rows()).toBe(MUTATION_ROW_LIMIT);
+
+        const toggle = screen.getByTestId('wsi-mutation-table-show-all');
+        expect(toggle.textContent).toBe(`Show all ${n}`);
+        fireEvent.click(toggle);
+        expect(rows()).toBe(n);
+        expect(toggle.textContent).toBe(`Show first ${MUTATION_ROW_LIMIT}`);
+    });
+
+    it('has no toggle for a short list', () => {
+        render(
+            <MutationTable
+                sample={makeSample({ mutations: manyMutations(3) })}
+            />
+        );
+        expect(document.querySelectorAll('tbody tr').length).toBe(3);
+        expect(screen.queryByTestId('wsi-mutation-table-show-all')).toBeNull();
+    });
+
+    it('renders rows that share a token under their own keys', () => {
+        const tert = (variantKey: string): MutationDetail => ({
+            token: 'TERT Promoter',
+            variantKey,
+            gene: 'TERT',
+            proteinChange: 'Promoter',
+        });
+        render(
+            <MutationTable
+                sample={makeSample({
+                    mutations: [tert('TERT:5:1'), tert('TERT:5:2')],
+                })}
+            />
+        );
+        expect(screen.getAllByText('Promoter')).toHaveLength(2);
+    });
+});
 
 describe('MutationTable states', () => {
     it.each([

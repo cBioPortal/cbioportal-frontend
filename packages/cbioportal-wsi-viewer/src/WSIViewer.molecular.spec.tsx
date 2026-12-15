@@ -483,13 +483,27 @@ describe('WSIViewer — cached sidebar data', () => {
 
         act(() => {
             mobxAction(() => {
-                inst.viewerState.tilesReady = true;
+                inst.viewerState.markTilesReady();
             })();
         });
 
         expect((inst as any).sidebarTableSample?.sample_id).toBe(
             sample.sample_id
         );
+
+        // Switching slides doesn't hide the tables while the next slide's
+        // tiles load; a new hierarchy defers them again.
+        act(() => {
+            inst.viewerState.beginSlideSelection(slide, sample);
+        });
+        expect(inst.viewerState.tilesReady).toBe(false);
+        expect((inst as any).sidebarTableSample?.sample_id).toBe(
+            sample.sample_id
+        );
+        act(() => {
+            inst.viewerState.resetForHierarchyLoad();
+        });
+        expect(inst.viewerState.firstTilesDrawn).toBe(false);
     });
 
     it('uses the reference sample for molecular sidebar data on unmatched slides', () => {
@@ -511,7 +525,7 @@ describe('WSIViewer — cached sidebar data', () => {
                 inst.viewerState.hierarchy = hierarchy;
                 inst.viewerState.selectedSample = unmatched;
                 inst.viewerState.selectedSlide = slide;
-                inst.viewerState.tilesReady = true;
+                inst.viewerState.markTilesReady();
             })();
         });
 
@@ -634,7 +648,10 @@ describe('WSIViewer — sample enrichment scheduling', () => {
         const inst = makeInstance('https://tiles.example.com/patient/P-1');
         const hierarchyA = makeEnrichmentHierarchy('P-A');
         const hierarchyB = makeEnrichmentHierarchy('P-B');
-        inst.viewerState.hierarchy = hierarchyA;
+        mobxAction(() => {
+            inst.viewerState.hierarchy = hierarchyA;
+            inst.viewerState.selectedSample = hierarchyA.samples[0];
+        })();
 
         const counts = deferredPromise<ReturnType<typeof tp53Counts>>();
         const countsSpy = jest
@@ -683,7 +700,10 @@ describe('WSIViewer — sample enrichment scheduling', () => {
             'P-current'
         );
         hierarchy.samples[0].mutations = [{ ...TP53 }];
-        inst.viewerState.hierarchy = hierarchy;
+        mobxAction(() => {
+            inst.viewerState.hierarchy = hierarchy;
+            inst.viewerState.selectedSample = hierarchy.samples[0];
+        })();
 
         const countsSpy = jest
             .spyOn(wsiCbioportalDataUtils, 'fetchVariantCounts')
@@ -701,6 +721,52 @@ describe('WSIViewer — sample enrichment scheduling', () => {
                 cohortProfiledCount: 4,
             })
         );
+    });
+
+    it("requests only the sidebar sample's variant counts, and the next sample's when it is shown", async () => {
+        const inst = makeInstance('https://tiles.example.com/patient/P-1');
+        const hierarchy = makeHierarchy(
+            [makeSlide({ slide_key: 'first-slide' })],
+            'P-counts'
+        );
+        const first = hierarchy.samples[0];
+        first.mutations = [{ ...TP53 }];
+        const KRAS: MutationDetail = {
+            token: 'KRAS G12D',
+            gene: 'KRAS',
+            proteinChange: 'G12D',
+            entrezGeneId: 3845,
+            keyword: 'KRAS G12 missense',
+        };
+        const second = makeSample('S-second', []);
+        second.mutations = [{ ...KRAS }];
+        hierarchy.samples.push(second);
+        mobxAction(() => {
+            inst.viewerState.hierarchy = hierarchy;
+            inst.viewerState.selectedSample = first;
+        })();
+        const countsSpy = jest
+            .spyOn(wsiCbioportalDataUtils, 'fetchVariantCounts')
+            .mockResolvedValue(new Map());
+
+        (inst as any).startVariantCountReaction();
+        await (inst as any).fetchAndMergeVariantCounts(
+            'study_mutations',
+            () => true
+        );
+        expect(countsSpy).toHaveBeenCalledTimes(1);
+        expect(countsSpy).toHaveBeenLastCalledWith('study_mutations', [
+            expect.objectContaining({ gene: 'TP53' }),
+        ]);
+
+        mobxAction(() => {
+            inst.viewerState.selectedSample = inst.viewerState.hierarchy!.samples[1];
+        })();
+        expect(countsSpy).toHaveBeenCalledTimes(2);
+        expect(countsSpy).toHaveBeenLastCalledWith('study_mutations', [
+            expect.objectContaining({ gene: 'KRAS' }),
+        ]);
+        (inst as any).disposeVariantCountReaction();
     });
 
     it('applies the copy-number study counts to the merged alterations', async () => {

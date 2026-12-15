@@ -12,6 +12,7 @@ import {
     fetchStudyMolecularProfiles,
     fetchVariantCounts,
     selectStudyMolecularProfiles,
+    VARIANT_COUNT_BATCH_SIZE,
     variantCountKey,
     WsiMolecularProfileRecord,
 } from './wsiCbioportalDataUtils';
@@ -614,6 +615,34 @@ describe('fetchVariantCounts', () => {
                 numberOfSamplesWithKeyword: 3,
             })
         );
+    });
+
+    it('sends the queries in batches of VARIANT_COUNT_BATCH_SIZE', async () => {
+        const fetch = installFetch([
+            {
+                match: '/variant-counts/fetch',
+                respond: (body: any[]) => ({
+                    json: body.map(query => ({
+                        ...query,
+                        numberOfSamples: 10,
+                        numberOfSamplesWithKeyword: 1,
+                    })),
+                }),
+            },
+        ]);
+        const many = Array.from(
+            { length: VARIANT_COUNT_BATCH_SIZE * 2 + 1 },
+            (_, i) => mutation(`G${i}`, 100000 + i, `G${i} missense`)
+        );
+
+        const counts = await fetchVariantCounts('study_chunked', many);
+
+        expect(fetch.calls.map(call => call.body.length)).toEqual([
+            VARIANT_COUNT_BATCH_SIZE,
+            VARIANT_COUNT_BATCH_SIZE,
+            1,
+        ]);
+        expect(counts.size).toBe(many.length);
     });
 
     it('makes no request for mutations without a keyword', async () => {

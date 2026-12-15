@@ -389,6 +389,19 @@ function mutationEmptyState(
     }
 }
 
+/** Mutation rows shown before "Show all": a hypermutated sample has thousands. */
+export const MUTATION_ROW_LIMIT = 50;
+
+const showAllButtonStyle: React.CSSProperties = {
+    marginTop: 4,
+    padding: 0,
+    border: 'none',
+    background: 'transparent',
+    color: WSI_THEME.muted,
+    fontSize: 11,
+    cursor: 'pointer',
+};
+
 export function MutationTable({
     sample,
     mutationDataStatus = 'ready',
@@ -396,6 +409,14 @@ export function MutationTable({
     sample: Sample;
     mutationDataStatus?: WsiMutationDataStatus;
 }): React.ReactElement | null {
+    const [showAll, setShowAll] = React.useState(false);
+    const cnaByGene = React.useMemo(() => {
+        const byGene = new Map<string, CNADetail>();
+        for (const cna of sample.cna_alterations ?? []) {
+            if (!byGene.has(cna.gene)) byGene.set(cna.gene, cna);
+        }
+        return byGene;
+    }, [sample.cna_alterations]);
     if (!sample.mutations?.length) {
         return mutationEmptyState(sample, mutationDataStatus);
     }
@@ -409,6 +430,10 @@ export function MutationTable({
     // The column stays for hotspot flags without OncoKB or CIViC.
     const showAnnotations =
         showOncoKb || showCivic || (showHotspots && mutations.some(isHotspot));
+    const shown =
+        showAll || mutations.length <= MUTATION_ROW_LIMIT
+            ? mutations
+            : mutations.slice(0, MUTATION_ROW_LIMIT);
 
     return (
         <div>
@@ -428,12 +453,13 @@ export function MutationTable({
                     </tr>
                 </thead>
                 <tbody>
-                    {mutations.map(mutation => {
-                        const cna = sample.cna_alterations?.find(
-                            alteration => alteration.gene === mutation.gene
-                        );
+                    {shown.map(mutation => {
+                        const cna = cnaByGene.get(mutation.gene);
                         return (
-                            <tr key={mutation.token} style={rowStyle}>
+                            <tr
+                                key={mutation.variantKey ?? mutation.token}
+                                style={rowStyle}
+                            >
                                 <td style={geneCellStyle}>{mutation.gene}</td>
                                 <td
                                     style={{
@@ -478,6 +504,18 @@ export function MutationTable({
                     })}
                 </tbody>
             </table>
+            {mutations.length > MUTATION_ROW_LIMIT && (
+                <button
+                    type="button"
+                    data-testid="wsi-mutation-table-show-all"
+                    style={showAllButtonStyle}
+                    onClick={() => setShowAll(!showAll)}
+                >
+                    {showAll
+                        ? `Show first ${MUTATION_ROW_LIMIT}`
+                        : `Show all ${mutations.length}`}
+                </button>
+            )}
         </div>
     );
 }

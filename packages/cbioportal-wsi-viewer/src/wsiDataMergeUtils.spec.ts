@@ -137,6 +137,65 @@ describe('wsiDataMergeUtils', () => {
             expect(partial.genomicLocation).toBeUndefined();
         });
 
+        it('keeps distinct variants that share a gene and protein change', () => {
+            const tert = {
+                sampleId: 'S-1',
+                gene: { hugoGeneSymbol: 'TERT', entrezGeneId: 7015 },
+                proteinChange: 'Promoter',
+                mutationType: "5'Flank",
+                chr: '5',
+                referenceAllele: 'G',
+                variantAllele: 'A',
+                tumorAltCount: 4,
+                tumorRefCount: 6,
+            };
+            const result = buildMutationsBySample([
+                { ...tert, startPosition: 1295228, endPosition: 1295228 },
+                { ...tert, startPosition: 1295250, endPosition: 1295250 },
+            ]);
+
+            const rows = result.get('S-1')!;
+            expect(rows.map(m => m.token)).toEqual([
+                'TERT Promoter',
+                'TERT Promoter',
+            ]);
+            expect(new Set(rows.map(m => m.variantKey)).size).toBe(2);
+        });
+
+        it('keeps a germline and a somatic call of the same variant apart', () => {
+            const call = {
+                sampleId: 'S-1',
+                gene: { hugoGeneSymbol: 'BRCA2' },
+                proteinChange: 'p.K3326*',
+                chr: '13',
+                startPosition: 32972626,
+                endPosition: 32972626,
+                referenceAllele: 'A',
+                variantAllele: 'T',
+            };
+            const result = buildMutationsBySample([
+                {
+                    ...call,
+                    mutationStatus: 'Germline',
+                    tumorAltCount: 5,
+                    tumorRefCount: 5,
+                },
+                {
+                    ...call,
+                    mutationStatus: 'Somatic',
+                    tumorAltCount: 9,
+                    tumorRefCount: 1,
+                },
+            ]);
+
+            expect(
+                result.get('S-1')!.map(m => [m.proteinChange, m.germline])
+            ).toEqual([
+                ['K3326*', undefined],
+                ['K3326*', true],
+            ]);
+        });
+
         it('orders equal-VAF mutation rows deterministically', () => {
             const result = buildMutationsBySample([
                 {
