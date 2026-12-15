@@ -21,6 +21,7 @@ import {
     sortPatientSurvivals,
     floorScatterData,
     generateStudyViewSurvivalPlotTitle,
+    parseLandmarkValues,
 } from './SurvivalUtil';
 
 const exampleAlteredPatientSurvivals = [
@@ -14726,5 +14727,27 @@ describe('SurvivalUtil', () => {
                 correctTitle
             );
         });
+    });
+});
+
+describe('parseLandmarkValues', () => {
+    it('reads comma or whitespace separated values', () => {
+        assert.deepEqual(parseLandmarkValues('12,24'), [12, 24]);
+        assert.deepEqual(parseLandmarkValues('12 24'), [12, 24]);
+        assert.deepEqual(parseLandmarkValues('12 24, 36'), [12, 24, 36]);
+    });
+
+    it('ignores empty entries instead of reading them as 0', () => {
+        assert.deepEqual(parseLandmarkValues('12, 24,'), [12, 24]);
+        assert.deepEqual(parseLandmarkValues(' 12  24 '), [12, 24]);
+        assert.deepEqual(parseLandmarkValues(''), []);
+    });
+
+    it('ignores values that are not numbers', () => {
+        assert.deepEqual(parseLandmarkValues('12, abc, 24.5'), [12, 24.5]);
+    });
+
+    it('keeps an explicit 0', () => {
+        assert.deepEqual(parseLandmarkValues('0, 6'), [0, 6]);
     });
 });

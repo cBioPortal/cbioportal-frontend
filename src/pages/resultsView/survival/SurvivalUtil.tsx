@@ -755,3 +755,16 @@ export function calculateLabelWidth(
     document.body.removeChild(tempElement);
     return labelWidth;
 }
+
+/**
+ * Parses the landmark input of the survival chart: numbers separated by
+ * commas and/or whitespace. Empty entries and entries that are not numbers
+ * are skipped.
+ */
+export function parseLandmarkValues(text: string): number[] {
+    return text
+        .split(/[\s,]+/)
+        .filter(value => value !== '')
+        .map(Number)
+        .filter(value => !isNaN(value));
+}

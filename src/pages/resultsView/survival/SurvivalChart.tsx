@@ -33,6 +33,7 @@ import {
     SurvivalSummary,
     ScatterData,
     calculateLabelWidth,
+    parseLandmarkValues,
 } from './SurvivalUtil';
 import { toConditionalPrecision } from 'shared/lib/NumberUtils';
 import { getPatientViewUrl } from '../../../shared/api/urls';
@@ -1165,20 +1166,18 @@ export default class SurvivalChartExtended
     }
 
     @action updateLandmarkValues(event: any): LandmarkLineValues[] {
-        const landmarkValues: [] =
-            event.target.value.split(',').length == 1
-                ? event.target.value.split(' ')
-                : event.target.value.split(',');
-        const landmarkArray = landmarkValues.map(
-            item =>
+        const landmarkArray = parseLandmarkValues(event.target.value).map(
+            value =>
                 ({
-                    xStart: Number(item),
-                    xEnd: Number(item),
+                    xStart: value,
+                    xEnd: value,
                     yStart: 0,
                     yEnd: 103,
                 } as LandmarkLineValues)
         );
-        this.updateLatestLandMarkPoint(landmarkArray[0].xStart);
+        this.updateLatestLandMarkPoint(
+            landmarkArray.length > 0 ? landmarkArray[0].xStart : 0
+        );
         this.updateVisibilityLandmarkLines();
         this.calculateGroupSize(landmarkArray.map(obj => obj.xStart));
         return (this.landmarkPoint = landmarkArray);
