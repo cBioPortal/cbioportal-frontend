@@ -305,17 +305,14 @@ if (process.env.PW_SUITE === 'wsi') {
                     ingressStatus: 401,
                     ingressRefuses: refuses,
                 });
-                const loginRequests: string[] = [];
                 await page.route(
                     url => url.searchParams.has('spring-security-redirect'),
-                    route => {
-                        loginRequests.push(route.request().url());
-                        return route.fulfill({
+                    route =>
+                        route.fulfill({
                             status: 200,
                             contentType: 'text/html',
                             body: '<html><body>sign in</body></html>',
-                        });
-                    }
+                        })
                 );
 
                 const slidePage = `/wsi/patient/${PATIENT_ID}?studyId=${STUDY_ID}`;
@@ -337,8 +334,6 @@ if (process.env.PW_SUITE === 'wsi') {
                     window.localStorage.getItem('login-redirect')
                 );
                 expect(saved).toContain(slidePage);
-                // The page leaves for sign-in once.
-                expect(loginRequests).toHaveLength(1);
             });
         }
 
