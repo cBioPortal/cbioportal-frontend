@@ -22,9 +22,22 @@ import {
     mutDriverVsVUSCategoryOrder,
     mutClonalityCategoryOrder,
     logScalePossible,
+    makeAxisDataPromise,
 } from './PlotsTabUtils';
 import { ClonalValue } from 'shared/components/mutationTable/column/clonal/ClonalColumnFormatter';
-import { Mutation, Sample, Gene } from 'cbioportal-ts-api-client';
+import {
+    Mutation,
+    Sample,
+    Gene,
+    MolecularProfile,
+    NumericGeneMolecularData,
+} from 'cbioportal-ts-api-client';
+import sinon from 'sinon';
+import { when } from 'mobx';
+import { remoteData } from 'cbioportal-frontend-commons';
+import MobxPromiseCache from 'shared/lib/MobxPromiseCache';
+import { getClient } from 'shared/api/cbioportalClientInstance';
+import { clearHousekeepingChecks } from 'shared/lib/LogScaleUtils';
 import { AlterationTypeConstants, DataTypeConstants } from 'shared/constants';
 import { MutationCountBy, AxisMenuSelection } from './PlotsTabTypes';
 import {
@@ -988,6 +1001,233 @@ describe('PlotsTabUtils', () => {
                 genericAssayDataType: DataTypeConstants.LIMITVALUE,
             } as any) as AxisMenuSelection;
             assert.isFalse(logScalePossible(axisMenuSelection, axisData));
+        });
+
+        describe('molecular profile axis', () => {
+            const rnaSeqSelection = ({
+                dataType: AlterationTypeConstants.MRNA_EXPRESSION,
+                dataSourceId: 'rna_seq_v2_mrna',
+            } as any) as AxisMenuSelection;
+            const numberData = (values: number[], alreadyLogScaled = false) =>
+                (({
+                    datatype: 'number',
+                    data: values.map(value => ({ value })),
+                    alreadyLogScaled,
+                } as any) as IAxisData);
+
+            it('allows log scale for linear values', () => {
+                assert.isTrue(
+                    logScalePossible(rnaSeqSelection, numberData([0, 5, 1200]))
+                );
+            });
+            it('allows log scale for RNA-seq despite small batch-correction negatives', () => {
+                assert.isTrue(
+                    logScalePossible(
+                        rnaSeqSelection,
+                        numberData([-0.17, 0, 1200])
+                    )
+                );
+            });
+            it('does not allow log scale for values that are already log-transformed', () => {
+                assert.isFalse(
+                    logScalePossible(
+                        rnaSeqSelection,
+                        numberData([0, 5.7, 12.8], true)
+                    )
+                );
+                assert.isFalse(
+                    logScalePossible(
+                        rnaSeqSelection,
+                        numberData([-3.7, 1.5, 8.6], true)
+                    )
+                );
+            });
+            it('does not offer log scale before the data has loaded', () => {
+                assert.isFalse(logScalePossible(rnaSeqSelection, undefined));
+            });
+        });
+    });
+
+    describe('makeAxisDataPromise', () => {
+        const GAPDH = 2597;
+        const ESR1 = 2099;
+        const linearRsem = {
+            molecularProfileId: 'brca_tcga_pan_can_atlas_2018_rna_seq_v2_mrna',
+            studyId: 'brca_tcga_pan_can_atlas_2018',
+            molecularAlterationType: AlterationTypeConstants.MRNA_EXPRESSION,
+            datatype: 'CONTINUOUS',
+            name:
+                'mRNA Expression, RSEM (Batch normalized from Illumina HiSeq_RNASeqV2)',
+            description: '',
+        } as MolecularProfile;
+        // log2 TPM, although neither the metadata nor the values give it away
+        const log2Tpm = {
+            molecularProfileId: 'blca_iatlas_imvigor210_2017_rna_seq_v2_mrna',
+            studyId: 'blca_iatlas_imvigor210_2017',
+            molecularAlterationType: AlterationTypeConstants.MRNA_EXPRESSION,
+            datatype: 'CONTINUOUS',
+            name: 'mRNA expression (TPM)',
+            description: 'Expression levels',
+        } as MolecularProfile;
+        const rppa = {
+            molecularProfileId: 'brca_tcga_pan_can_atlas_2018_rppa',
+            studyId: 'brca_tcga_pan_can_atlas_2018',
+            molecularAlterationType: AlterationTypeConstants.PROTEIN_LEVEL,
+            datatype: 'LOG2-VALUE',
+            name: 'Protein expression (RPPA)',
+            description: '',
+        } as MolecularProfile;
+        const expressionValues: { [profileId: string]: number[] } = {
+            [linearRsem.molecularProfileId]: [0, 3.2, 1250, 98000],
+            [log2Tpm.molecularProfileId]: [0, 1.4, 6.2, 11.8],
+            [rppa.molecularProfileId]: [-1.2, -0.3, 0.4, 1.1],
+        };
+        const housekeepingValue: { [profileId: string]: number } = {
+            [linearRsem.molecularProfileId]: 45000,
+            [log2Tpm.molecularProfileId]: 17.9,
+        };
+        const sampleIds = _.range(20).map(i => `S${i}`);
+
+        function numericData(
+            profile: MolecularProfile,
+            entrezGeneId: number,
+            value: (i: number) => number
+        ): NumericGeneMolecularData[] {
+            return sampleIds.map(
+                (sampleId, i) =>
+                    ({
+                        molecularProfileId: profile.molecularProfileId,
+                        studyId: profile.studyId,
+                        sampleId,
+                        uniqueSampleKey: `${profile.studyId}:${sampleId}`,
+                        entrezGeneId,
+                        value: value(i),
+                    } as NumericGeneMolecularData)
+            );
+        }
+
+        let fetchHousekeeping: sinon.SinonStub;
+        beforeEach(() => {
+            clearHousekeepingChecks();
+            fetchHousekeeping = sinon
+                .stub(
+                    getClient(),
+                    'fetchMolecularDataInMultipleMolecularProfilesUsingPOST'
+                )
+                .callsFake(({ molecularDataMultipleStudyFilter }) =>
+                    Promise.resolve(
+                        _.flatMap(
+                            molecularDataMultipleStudyFilter.sampleMolecularIdentifiers,
+                            ({ molecularProfileId, sampleId }) =>
+                                housekeepingValue[molecularProfileId] ===
+                                undefined
+                                    ? []
+                                    : [
+                                          {
+                                              molecularProfileId,
+                                              sampleId,
+                                              entrezGeneId: GAPDH,
+                                              value:
+                                                  housekeepingValue[
+                                                      molecularProfileId
+                                                  ],
+                                          } as NumericGeneMolecularData,
+                                      ]
+                        )
+                    )
+                );
+        });
+        afterEach(() => {
+            fetchHousekeeping.restore();
+        });
+
+        async function axisData(profiles: MolecularProfile[]) {
+            const promise = makeAxisDataPromise(
+                ({
+                    dataType: profiles[0].molecularAlterationType,
+                    dataSourceId: 'suffix',
+                    entrezGeneId: ESR1,
+                } as any) as AxisMenuSelection,
+                {} as any,
+                {} as any,
+                remoteData(() => Promise.resolve({ suffix: profiles })),
+                {} as any,
+                remoteData(() =>
+                    Promise.resolve({
+                        [ESR1]: { hugoGeneSymbol: 'ESR1' } as Gene,
+                    })
+                ),
+                {} as any,
+                {} as any,
+                {} as any,
+                new MobxPromiseCache<
+                    { entrezGeneId: number; molecularProfileId: string },
+                    NumericGeneMolecularData[]
+                >(q => ({
+                    invoke: () =>
+                        Promise.resolve(
+                            numericData(
+                                profiles.find(
+                                    p =>
+                                        p.molecularProfileId ===
+                                        q.molecularProfileId
+                                )!,
+                                q.entrezGeneId,
+                                i =>
+                                    expressionValues[q.molecularProfileId][
+                                        i % 4
+                                    ]
+                            )
+                        ),
+                })),
+                {} as any,
+                {} as any,
+                {} as any,
+                {} as any
+            );
+            await when(() => promise.isComplete || promise.isError);
+            if (promise.isError) {
+                throw promise.error;
+            }
+            return promise.result!;
+        }
+
+        it('marks linear mRNA values as not log-transformed', async () => {
+            const data = await axisData([linearRsem]);
+            assert.isFalse(data.alreadyLogScaled);
+            assert.equal(data.data.length, 20);
+            assert.isTrue(logScalePossible({} as any, data));
+        });
+
+        it('marks log-transformed mRNA values, from their housekeeping genes', async () => {
+            const data = await axisData([log2Tpm]);
+            assert.isTrue(data.alreadyLogScaled);
+            assert.isFalse(logScalePossible({} as any, data));
+            assert.equal(fetchHousekeeping.callCount, 1);
+            const filter =
+                fetchHousekeeping.firstCall.args[0]
+                    .molecularDataMultipleStudyFilter;
+            assert.deepEqual(filter.entrezGeneIds, [GAPDH, 60]);
+            assert.equal(filter.sampleMolecularIdentifiers.length, 20);
+        });
+
+        it('marks an axis with log values in any of its studies', async () => {
+            const data = await axisData([linearRsem, log2Tpm]);
+            assert.isTrue(data.alreadyLogScaled);
+            assert.equal(fetchHousekeeping.callCount, 1, 'in one request');
+        });
+
+        it('marks protein values with a log datatype without fetching', async () => {
+            const data = await axisData([rppa]);
+            assert.isTrue(data.alreadyLogScaled);
+            assert.equal(fetchHousekeeping.callCount, 0);
+        });
+
+        it('falls back on the values when the housekeeping genes fail to load', async () => {
+            fetchHousekeeping.rejects(new Error('503'));
+            const data = await axisData([log2Tpm]);
+            assert.isFalse(data.alreadyLogScaled);
+            assert.isTrue(logScalePossible({} as any, data));
         });
     });
 
