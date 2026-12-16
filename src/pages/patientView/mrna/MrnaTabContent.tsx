@@ -58,7 +58,6 @@ import MrnaCustomGeneListEditor from 'pages/patientView/mrna/MrnaCustomGeneListE
 import {
     MRNA_TAB_PICKER_GENE_GROUPS,
     MRNA_TAB_PATIENT_GENE_GROUPS,
-    getGeneGroupLabelMeta,
 } from 'pages/patientView/mrna/mrnaTabGeneGroups';
 import styles from 'pages/patientView/mrna/styles.module.scss';
 
@@ -67,13 +66,10 @@ type ExpressionTableRow = {
     entrezGeneId: number;
     symbol: string;
     values: { [sampleId: string]: number };
-    // Ids of the gene groups (labels) this gene belongs to, in chip order.
-    labelIds: string[];
 };
 
 // Fixed expression-table column widths so the panel keeps a constant width.
 const EXPR_GENE_COL_W = 110;
-const EXPR_LABELS_COL_W = 150;
 const EXPR_ADD_COL_W = 30;
 const ADD_ICON_FONT_SIZE = 10;
 const EXPR_SAMPLE_COL_W = 80;
@@ -1306,29 +1302,6 @@ export default class MrnaTabContent extends React.Component<
         this.plotsStore.setMrnaTabSelections([...current, ...toAdd]);
     }
 
-    // --- Gene-group "labels" ------------------------------------------------
-    // Each gene group a gene belongs to is shown as a small chip in the
-    // expression table's Labels column.
-
-    // gene symbol (UPPER) -> ids of the groups that contain it, in chip order
-    // (static presets first, then patient-derived dynamic groups). Membership
-    // for the dynamic groups is resolved from the patient's own data.
-    @computed get labelIdsBySymbolUpper(): { [symUpper: string]: string[] } {
-        const out: { [symUpper: string]: string[] } = {};
-        const add = (symbol: string, id: string) => {
-            const key = symbol.toUpperCase();
-            (out[key] = out[key] || []).push(id);
-        };
-        MRNA_TAB_PICKER_GENE_GROUPS.forEach(g =>
-            g.genes.forEach(sym => add(sym, g.id))
-        );
-        const dynamic = this.plotsStore.dynamicGroupSymbols;
-        MRNA_TAB_PATIENT_GENE_GROUPS.forEach(g =>
-            (dynamic[g.id] || []).forEach(sym => add(sym, g.id))
-        );
-        return out;
-    }
-
     // Adds or removes a single gene's symbol token on the chart.
     @action.bound
     toggleGeneOnChart(symbol: string) {
@@ -1343,40 +1316,6 @@ export default class MrnaTabContent extends React.Component<
         } else {
             this.plotsStore.setMrnaTabSelections([...current, symbol]);
         }
-    }
-
-    // A single GitHub-style label chip — informational only: it shows which
-    // gene set(s) a gene belongs to (full name on hover). Not clickable.
-    private renderLabelChip(id: string): JSX.Element | null {
-        const meta = getGeneGroupLabelMeta(id);
-        if (!meta) return null;
-        return (
-            <DefaultTooltip
-                key={id}
-                placement="top"
-                mouseEnterDelay={0.2}
-                overlay={<span>{meta.label}</span>}
-            >
-                <span
-                    style={{
-                        display: 'inline-block',
-                        padding: '0 5px',
-                        marginRight: 3,
-                        borderRadius: 8,
-                        fontSize: 9,
-                        fontWeight: 'bold',
-                        lineHeight: '14px',
-                        letterSpacing: 0.3,
-                        border: `1px solid ${meta.color}`,
-                        backgroundColor: meta.color,
-                        color: '#fff',
-                        whiteSpace: 'nowrap',
-                    }}
-                >
-                    {meta.abbrev}
-                </span>
-            </DefaultTooltip>
-        );
     }
 
     @observable coExpressionDialogOpen: boolean = false;
@@ -1625,7 +1564,6 @@ export default class MrnaTabContent extends React.Component<
                 d.sampleId
             ] = d.value;
         });
-        const labelsBySymbol = this.labelIdsBySymbolUpper;
         // Walk effectiveGeneSymbols (selection order — set/list order, or the
         // order genes were added individually) rather than mrnaTabGenes.result
         // directly: the gene-fetch API isn't guaranteed to preserve the order
@@ -1646,7 +1584,6 @@ export default class MrnaTabContent extends React.Component<
                     entrezGeneId,
                     symbol,
                     values: byGene[entrezGeneId] || {},
-                    labelIds: labelsBySymbol[symbol.toUpperCase()] || [],
                 };
             });
         return rows;
@@ -1745,25 +1682,6 @@ export default class MrnaTabContent extends React.Component<
                 d.symbol.toUpperCase().indexOf(filterStringUpper) > -1,
             download: d => d.symbol,
         };
-        // Labels column: GitHub-style chips for the gene groups this gene
-        // belongs to.
-        const labelsCol: Column<ExpressionTableRow> = {
-            name: 'Labels',
-            width: EXPR_LABELS_COL_W,
-            togglable: false,
-            headerRender: noWrapHeader,
-            render: d => (
-                <span style={{ whiteSpace: 'normal', lineHeight: '16px' }}>
-                    {d.labelIds.map(id => this.renderLabelChip(id))}
-                </span>
-            ),
-            // Sort by the gene's first (highest-priority) label.
-            sortBy: d => d.labelIds[0] || '',
-            download: d =>
-                d.labelIds
-                    .map(id => getGeneGroupLabelMeta(id)?.abbrev || id)
-                    .join(', '),
-        };
         // Action column: a compact "+" that adds the single gene to the chart,
         // shown as "✓" once it's there (click again to remove).
         const addCol: Column<ExpressionTableRow> = {
@@ -1855,7 +1773,7 @@ export default class MrnaTabContent extends React.Component<
                     d.values[id] === undefined ? '' : `${d.values[id]}`,
             })
         );
-        return [addCol, geneCol, labelsCol, ...sampleCols];
+        return [addCol, geneCol, ...sampleCols];
     }
 
     // Genes where the patient's highlighted sample(s) fall in the top or bottom
@@ -2412,7 +2330,6 @@ export default class MrnaTabContent extends React.Component<
         const tableWidth =
             EXPR_ADD_COL_W +
             EXPR_GENE_COL_W +
-            EXPR_LABELS_COL_W +
             this.expressionTableSampleIds.length * EXPR_SAMPLE_COL_W;
         return Math.max(CONTROLS_COLUMN_MIN_W, tableWidth);
     }
