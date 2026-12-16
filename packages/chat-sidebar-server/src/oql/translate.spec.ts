@@ -202,18 +202,30 @@ describe('translate with what OQL cannot express', () => {
             toolName: 'submit_query',
             input: {
                 query: { tracks: [gene('KRAS', [{ type: 'mutation' }])] },
-                unsupported: [
-                    'KRAS wild-type: filter for them in the study view',
-                ],
+                unsupported: ['median: EXP>0 is the median'],
             },
         });
-        const r = await run('KRAS WT patients');
+        const r = await run('KRAS mutations above the median');
         if (r.kind !== 'ok') throw new Error(r.kind);
         expect(notesOf(r)).toEqual([
-            expect.stringContaining(
-                'the samples this query shows as unaltered are the wild-type ones'
-            ),
+            expect.stringContaining('z-score 0 is the mean, not the median'),
         ]);
+    });
+
+    it('keeps the model note naming the wild-type gene, without a missing-gene warning', async () => {
+        modelCalls({
+            toolName: 'submit_query',
+            input: {
+                query: { tracks: [gene('EGFR', [{ type: 'mutation' }])] },
+                unsupported: ['TP53 wild-type'],
+            },
+        });
+        const r = await run('EGFR mutant, TP53 wild-type');
+        if (r.kind !== 'ok') throw new Error(r.kind);
+        expect(notesOf(r)).toEqual(['Not in the query: TP53 wild-type']);
+        expect(r.warnings?.map(w => w.code)).not.toContain(
+            'PROMPT_GENE_MISSING'
+        );
     });
 
     it('notes co-occurrence the model left out, only with two or more genes', async () => {
@@ -261,6 +273,18 @@ describe('translate with what OQL cannot express', () => {
         if (r.kind !== 'ok') return;
         expect(r.oql).toBe('TP53');
         expect(notesOf(r)).toEqual([expect.stringContaining('Co-expression')]);
+    });
+
+    it('accepts a rejection of a request for wild-type genes', async () => {
+        modelCalls({
+            toolName: 'reject_request',
+            input: {
+                message: 'OQL cannot select samples without an alteration',
+            },
+        });
+        const r = await run('KRAS WT patients');
+        expect(generate).toHaveBeenCalledTimes(1);
+        expect(r).toMatchObject({ kind: 'rejected' });
     });
 
     it('accepts a second rejection, and one that names no gene', async () => {

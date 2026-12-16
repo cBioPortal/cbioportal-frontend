@@ -219,14 +219,19 @@ function modelNotes(args: any): string[] {
     ].slice(0, 6);
 }
 
+/** Words asking for samples without an alteration. */
+const ABSENCE_RE = /\bwild[- ]?type\b|\bWT\b|\bunaltered\b|\bnot (?:[\w-]+ )?(?:mutated|mutant|altered)\b|\bnon[- ]?(?:[\w-]+ )?mutated\b|\bwithout (?:[\w-]+ )?(?:mutations?|alterations?)\b/i;
+
 /**
  * Parts of a request OQL cannot express that a request's words give away, each with a fixed note
- * that replaces the model's own notes on the same topic.
+ * that replaces the model's own notes on the same topic, or with keep, is shown only when no
+ * note of the model's covers it.
  */
 const UNEXPRESSIBLE: {
     request: RegExp;
     covered: RegExp;
     note: string;
+    keep?: boolean;
     genes?: number;
 }[] = [
     {
@@ -237,10 +242,11 @@ const UNEXPRESSIBLE: {
             'co-occurrence: OQL shows samples altered in any of the tracks, not only those altered in all of them; the Mutual Exclusivity tab shows which alterations co-occur',
     },
     {
-        request: /\bwild[- ]?type\b|\bWT\b|\bunaltered\b|\bnot (?:[\w-]+ )?(?:mutated|mutant|altered)\b|\bnon[- ]?(?:[\w-]+ )?mutated\b|\bwithout (?:[\w-]+ )?(?:mutations?|alterations?)\b/i,
+        request: ABSENCE_RE,
+        keep: true,
         covered: /wild|\bWT\b|unaltered|\bnot\b.*\b(?:mutated|mutant|altered)|non-?(?:[\w-]+ )?mutated|without/i,
         note:
-            'wild-type: OQL selects altered samples; the samples this query shows as unaltered are the wild-type ones',
+            'wild-type: OQL selects samples with an alteration, never samples without one',
     },
     {
         request: /\bbi-?allelic\b|\btwo hits?\b|\bone (?:hit|allele|copy)\b|\bboth alleles\b|\bzygosity\b|\bheterozygous mutation/i,
@@ -279,10 +285,14 @@ function unsupportedNotes(args: any, prompt: string, dsl: OqlQuery): Issue[] {
     const found = UNEXPRESSIBLE.filter(
         u => u.request.test(prompt) && genes >= (u.genes ?? 0)
     );
-    const notes = modelNotes(args).filter(
-        n => !found.some(u => u.covered.test(n))
+    const model = modelNotes(args);
+    const notes = model.filter(
+        n => !found.some(u => !u.keep && u.covered.test(n))
     );
-    return [...notes, ...found.map(u => u.note)].map(n => ({
+    const added = found
+        .filter(u => !(u.keep && model.some(n => u.covered.test(n))))
+        .map(u => u.note);
+    return [...notes, ...added].map(n => ({
         code: 'NOT_EXPRESSIBLE',
         path: [],
         message: `Not in the query: ${n}`,
@@ -404,7 +414,7 @@ function unaskedNegations(dsl: OqlQuery, prompt: string): Issue[] {
                     path: [...path, 'alterations', k],
                     message: `MUT!=${a.match.value} selects ${
                         g.gene
-                    } mutations other than ${a.match.value.toLowerCase()}, which the request does not mention. OQL cannot select samples without a mutation: use the gene's alteration (its unaltered samples are the wild-type ones) and put the wild-type part in "unsupported"`,
+                    } mutations other than ${a.match.value.toLowerCase()}, which the request does not mention. OQL cannot select samples without a mutation: leave the wild-type gene out and put it in "unsupported", or reject the request if no other alteration is asked for`,
                 });
             })
         )
@@ -662,7 +672,10 @@ async function withDriftWarnings(
     warnings: Issue[],
     leftOut: string[] = []
 ): Promise<Issue[]> {
-    const skip = new Set(leftOut.map(t => t.toUpperCase()));
+    const noted = warnings
+        .filter(w => w.code === 'NOT_EXPRESSIBLE')
+        .flatMap(w => w.message.match(GENE_TOKEN_RE) ?? []);
+    const skip = new Set([...leftOut, ...noted].map(t => t.toUpperCase()));
     return [
         ...warnings,
         ...driftWarnings(input.prompt, oql, skip),
@@ -786,7 +799,10 @@ export async function translate(
         const calls = response.toolCalls as ToolCallPart[];
         const reject = calls.find(c => c.toolName === REJECT_TOOL);
         const genes =
-            reject && !rejectQuestioned && submits < MAX_SUBMITS - 1
+            reject &&
+            !rejectQuestioned &&
+            submits < MAX_SUBMITS - 1 &&
+            !ABSENCE_RE.test(input.prompt)
                 ? await namedGenes(input.prompt, input.portal)
                 : [];
         if (reject && genes.length) {
