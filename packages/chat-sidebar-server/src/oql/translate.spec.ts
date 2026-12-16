@@ -323,6 +323,19 @@ describe('translate with what OQL cannot express', () => {
             expect(analysisRejection(prompt)).toBeUndefined();
     });
 
+    it('accepts a rejection of a family too large to list', async () => {
+        modelCalls({
+            toolName: 'reject_request',
+            input: {
+                message:
+                    'Collagen covers too many genes to list: please name the genes you want to query.',
+            },
+        });
+        const r = await run('Collagen');
+        expect(generate).toHaveBeenCalledTimes(1);
+        expect(r).toMatchObject({ kind: 'rejected' });
+    });
+
     it('accepts the model rejecting an analysis the server does not catch', async () => {
         modelCalls({
             toolName: 'reject_request',
