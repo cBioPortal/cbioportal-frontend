@@ -115,6 +115,17 @@ describe('withCanonicalWhenUnannotated', () => {
         assert.equal(f.gene2!.selectedTranscriptId, '');
     });
 
+    it('does not fill in a transcript for an RNA-derived fusion', () => {
+        const rna = { ...unannotated, isRnaDerived: true } as FusionEvent;
+        const f = withCanonicalWhenUnannotated(
+            rna,
+            tx('ENST_C5', true),
+            tx('ENST_C3', true)
+        );
+        assert.equal(f.gene1.selectedTranscriptId, '');
+        assert.equal(f.gene2!.selectedTranscriptId, '');
+    });
+
     it('leaves gene2 null for a single-gene event', () => {
         const single = { ...unannotated, gene2: null } as FusionEvent;
         const f = withCanonicalWhenUnannotated(

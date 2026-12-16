@@ -42,12 +42,18 @@ export function isCalledCombo(
  * is also the one the viewer shows by default, so without this the default view
  * is labelled "Alternate isoform" and its frame call is hidden. A partner keeps
  * its empty id when its default transcript is not the canonical one.
+ *
+ * DNA structural variants only: an RNA fusion's transcript is the one its caller
+ * reported, so one the data does not name is not filled in.
  */
 export function withCanonicalWhenUnannotated(
     fusion: FusionEvent,
     default5p: TranscriptData | undefined,
     default3p: TranscriptData | undefined
 ): FusionEvent {
+    if (fusion.isRnaDerived) {
+        return fusion;
+    }
     const fill = (id: string, fallback: TranscriptData | undefined) =>
         id || (fallback && fallback.isCanonical ? fallback.transcriptId : '');
     return {

@@ -31,11 +31,7 @@ import {
 } from './components/ProteinDomainTrack';
 import { ConnectingArcs } from './components/ConnectingArcs';
 import { PromoterSwapTooltip } from './components/ExonTooltip';
-import {
-    classifyFrameStatus,
-    FrameStatus,
-    getFrameStatusDisplay,
-} from './data/frameStatus';
+import { FrameStatus, getFrameStatusDisplay } from './data/frameStatus';
 import { ProductBadgeRow } from './components/ProductBadgeRow';
 import { frameProviderForFusion } from './data/frameProvider';
 import {
@@ -543,9 +539,7 @@ export class FusionDiagramSVG extends React.Component<FusionDiagramSVGProps> {
                         x={fusionProductX}
                         y={fusionProductY}
                         width={fusionProductWidth}
-                        frameStatus={classifyFrameStatus(
-                            fusion.frameCallMethod
-                        )}
+                        frameStatus={productFrameDisplay}
                         breakpoint5p={productBp5}
                         breakpoint3p={productBp3}
                     />
