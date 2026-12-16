@@ -1,5 +1,8 @@
 import { assert } from 'chai';
-import { computePlotData } from './CoExpressionVizUtils';
+import {
+    computePlotData,
+    logScaleOptionAvailable,
+} from './CoExpressionVizUtils';
 import { GenePanelData, MolecularProfile } from 'cbioportal-ts-api-client';
 
 describe('CoExpressionVizUtils', () => {
@@ -368,6 +371,56 @@ describe('CoExpressionVizUtils', () => {
                         profiledY: false,
                     },
                 ]
+            );
+        });
+    });
+
+    describe('logScaleOptionAvailable', () => {
+        const rsem = 'brca_tcga_pan_can_atlas_2018_rna_seq_v2_mrna';
+        const cptacLog2Fpkm = 'brca_cptac_2020_rna_seq_v2_mrna';
+        const rppa = 'brca_tcga_pan_can_atlas_2018_rppa';
+        const rsemZscores =
+            'brca_tcga_pan_can_atlas_2018_rna_seq_v2_mrna_median_Zscores';
+        const axis = (
+            molecularProfileId: string,
+            alreadyLogScaled = false
+        ) => ({
+            molecularProfileId,
+            alreadyLogScaled,
+        });
+
+        it('is offered for linear RNA-seq values', () => {
+            assert.isTrue(logScaleOptionAvailable([axis(rsem), axis(rsem)]));
+            assert.isTrue(logScaleOptionAvailable([axis(rsem), axis(rppa)]));
+            assert.isTrue(logScaleOptionAvailable([axis(rppa), axis(rsem)]));
+        });
+
+        it('is not offered without RNA-seq values', () => {
+            assert.isFalse(logScaleOptionAvailable([axis(rppa), axis(rppa)]));
+            assert.isFalse(
+                logScaleOptionAvailable([axis(rsemZscores), axis(rppa)])
+            );
+        });
+
+        it('is not offered when RNA-seq values are already log-transformed', () => {
+            assert.isFalse(
+                logScaleOptionAvailable([
+                    axis(cptacLog2Fpkm, true),
+                    axis(cptacLog2Fpkm, true),
+                ])
+            );
+            assert.isFalse(
+                logScaleOptionAvailable([axis(cptacLog2Fpkm, true), axis(rppa)])
+            );
+            // the log scale would be applied to the log-transformed axis too
+            assert.isFalse(
+                logScaleOptionAvailable([axis(rsem), axis(cptacLog2Fpkm, true)])
+            );
+        });
+
+        it('ignores whether non-RNA-seq values are log-transformed', () => {
+            assert.isTrue(
+                logScaleOptionAvailable([axis(rsem), axis(rppa, true)])
             );
         });
     });

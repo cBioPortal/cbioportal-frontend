@@ -31,6 +31,7 @@ import {
     stringListToIndexSet,
 } from 'cbioportal-frontend-commons';
 import MobxPromiseCache from '../../../shared/lib/MobxPromiseCache';
+import { fetchAlreadyLogScaled } from '../../../shared/lib/LogScaleUtils';
 import { getSampleViewUrl, getStudySummaryUrl } from '../../../shared/api/urls';
 import _ from 'lodash';
 import * as React from 'react';
@@ -177,6 +178,8 @@ export interface IAxisData {
     }[];
     hugoGeneSymbol?: string;
     datatype: string; //"string" or "number"
+    // whether the values are already log-transformed (see LogScaleUtils)
+    alreadyLogScaled?: boolean;
 }
 
 export interface IStringAxisData {
@@ -197,6 +200,7 @@ export interface INumberAxisData {
     }[];
     hugoGeneSymbol?: string;
     datatype: string;
+    alreadyLogScaled?: boolean;
 }
 
 const NOT_PROFILED_MUTATION_LEGEND_LABEL = ['Not profiled', 'for mutations'];
@@ -1135,7 +1139,10 @@ function makeAxisDataPromise_Molecular(
                         }).result!
                 );
 
-                return Promise.resolve({
+                return fetchAlreadyLogScaled(
+                    isDiscreteCna ? [] : profiles,
+                    data
+                ).then(alreadyLogScaled => ({
                     data: data.map(d => {
                         let value = d.value;
                         if (isDiscreteCna) {
@@ -1154,7 +1161,8 @@ function makeAxisDataPromise_Molecular(
                     hugoGeneSymbol,
                     datatype: isDiscreteCna ? 'string' : 'number',
                     categoryOrder: isDiscreteCna ? cnaCategoryOrder : undefined,
-                } as IAxisData);
+                    alreadyLogScaled,
+                })) as Promise<IAxisData>;
             }
         },
     });
@@ -2819,13 +2827,17 @@ export function logScalePossible(
     axisSelection: AxisMenuSelection,
     axisData?: IAxisData
 ) {
-    if (
-        axisData &&
-        isNumberData(axisData) &&
-        !axisHasNegativeNumbers(axisData)
-    ) {
+    if (!axisData) {
+        // whether the values are already log-transformed is only known once
+        //  they have loaded
+        return false;
+    } else if (axisData.alreadyLogScaled) {
+        // log-transforming log values again would squash them and clamp
+        //  their negative values
+        return false;
+    } else if (isNumberData(axisData) && !axisHasNegativeNumbers(axisData)) {
         return true;
-    } else if (axisData && isLimitValueGenericAssaySelected(axisSelection)) {
+    } else if (isLimitValueGenericAssaySelected(axisSelection)) {
         // Check negative values in log scale
         return axisHasNegativeNumbers(axisData) ? false : true;
     } else {

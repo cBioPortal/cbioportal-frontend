@@ -181,6 +181,12 @@ export interface EmbeddingVisualizationProps {
     selectedTooltipFields?: Set<string>;
     colorByLabel?: string;
     tooltipFieldOptions?: { value: string; label: string }[];
+    // The fields a pinned tooltip offers to add; omit to offer none.
+    tooltipFieldGroups?: {
+        label: string;
+        options: { value: string; label: string }[];
+    }[];
+    onTooltipFieldsChange?: (fields: Set<string>) => void;
     clinicalAttributeValueMaps?: Map<string, Map<string, string>>;
     mapAttributeValueMaps?: Map<string, Map<string, string>>;
     geneValueMaps?: Map<number, Map<string, string>>;
