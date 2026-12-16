@@ -19,7 +19,14 @@ import {
 const WSI_OSD_PREFIX_URL = '/reactapp/osd-images/';
 
 function renderWsiLoading() {
-    return <LoadingIndicator isLoading={true} center={true} size="big" />;
+    return (
+        <LoadingIndicator
+            isLoading={true}
+            center={true}
+            size="big"
+            noFade={true}
+        />
+    );
 }
 
 /** Molecular services for the viewer's tables. */
@@ -103,8 +110,12 @@ export function AppWsiViewer({
     return (
         <React.Suspense
             fallback={
-                <div role="status" data-testid="wsi-viewer-loading">
-                    Loading pathology slides…
+                <div
+                    role="status"
+                    aria-label="Loading pathology slides"
+                    data-testid="wsi-viewer-loading"
+                >
+                    {renderWsiLoading()}
                 </div>
             }
         >
