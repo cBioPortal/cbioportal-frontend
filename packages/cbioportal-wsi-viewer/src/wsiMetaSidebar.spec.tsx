@@ -223,6 +223,9 @@ describe('WsiMetaSidebar image notice', () => {
                     wsiRows={[]}
                     showPathology={false}
                     pathRows={[]}
+                    seqRows={[]}
+                    sample={null}
+                    mutationDataStatus="idle"
                     imageNotice={imageNotice}
                 />
             ).toJSON()
@@ -255,6 +258,9 @@ describe('WsiMetaSidebar image notice', () => {
                 wsiRows={[]}
                 showPathology={false}
                 pathRows={[]}
+                seqRows={[]}
+                sample={null}
+                mutationDataStatus="idle"
                 imageNotice="Pathology images are available to MSK investigators only. Please engage the Department."
             />
         );
@@ -279,6 +285,9 @@ describe('WsiMetaSidebar image notice dismissal', () => {
                 wsiRows={[]}
                 showPathology={false}
                 pathRows={[]}
+                seqRows={[]}
+                sample={null}
+                mutationDataStatus="idle"
                 imageNotice={imageNotice}
             />
         );
