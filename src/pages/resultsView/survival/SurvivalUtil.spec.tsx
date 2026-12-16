@@ -13694,6 +13694,28 @@ describe('SurvivalUtil', () => {
                 '63.83 (63.83 - NA)'
             );
         });
+
+        it('is the time at which half of the patients had an event', () => {
+            // one event per month, so half of the patients had one at month n / 2
+            const sizes = _.range(2, 402, 2);
+
+            const medians = sizes.map(size => {
+                const survivals = _.range(1, size + 1).map(month => ({
+                    uniquePatientKey: `${month}`,
+                    patientId: `${month}`,
+                    studyId: 'study',
+                    entryMonths: 0,
+                    months: month,
+                    status: true,
+                }));
+                return getMedian(survivals, getSurvivalSummaries(survivals));
+            });
+
+            assert.deepEqual(
+                medians.map(median => parseFloat(median)),
+                sizes.map(size => size / 2)
+            );
+        });
     });
 
     // describe('#getLineData()', () => {
