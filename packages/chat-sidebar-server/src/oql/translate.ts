@@ -263,8 +263,31 @@ const ANALYSES: {
     },
 ];
 
-/** The rejection for a request that asks for an analysis, if it does. */
-export function analysisRejection(prompt: string): string | undefined {
+/** Words asking for samples without an alteration. */
+const ABSENCE_RE = /\bwild[- ]?types?\b|\bWT\b|\bunaltered\b|\bun-?mutated\b|\bnot (?:[\w-]+ )?(?:mutated|mutant|altered)\b|\bnon[- ]?(?:[\w-]+ )?mutated\b/i;
+const WITHOUT_RE = /\b[Ww]ithout (?:any |an? )?(?:[A-Z][A-Z0-9-]* )?(?:mutations?|alterations?)\b/;
+
+export const WILD_TYPE_REJECTION =
+    'OQL does not support wild-type filtering: it selects samples that have an alteration, never samples without one. Query the gene instead: its unaltered samples are the wild-type ones.';
+
+/** Variants named by something other than a protein change: EGFRvIII, cDNA or genomic changes, dbSNP ids. */
+const NAMED_VARIANT_RE = /\b[A-Z][A-Z0-9-]*\s?[vV](?:I{1,3}|IV|VI{0,3})\b|\b[A-Z][A-Z0-9]*-V\d+\b|\bvariant (?:I{1,3}|IV|VI{0,3})\b|\b[cgn]\.[-*]?\d|\bchr(?:\d{1,2}|[XY]):\d|\brs\d{3,}\b/;
+
+/**
+ * The rejection for a request OQL cannot express at all (wild-type filtering, a variant named by
+ * something other than a protein change, an analysis), if it is one.
+ */
+export function fixedRejection(prompt: string): string | undefined {
+    if (ABSENCE_RE.test(prompt) || WITHOUT_RE.test(prompt))
+        return WILD_TYPE_REJECTION;
+    const variant = prompt.match(NAMED_VARIANT_RE);
+    if (variant) {
+        const name = prompt
+            .slice(variant.index)
+            .match(/^\S+(?:\s[vV]\S+)?/)![0]
+            .replace(/[.,;:]+$/, '');
+        return `OQL cannot select ${name}: it matches protein changes (such as BRAF V600E), mutation types, exons and copy-number levels, not variants named any other way.`;
+    }
     const found = ANALYSES.find(
         a =>
             a.request.test(prompt) &&
@@ -277,19 +300,14 @@ export function analysisRejection(prompt: string): string | undefined {
 /** A rejection that asks the user to specify or choose something. */
 const ASKS_USER_RE = /\?|\bspecify\b|\bclarif|\bwhich\b|\bwhat (?:alteration|kind|type)/i;
 
-/** Words asking for samples without an alteration. */
-const ABSENCE_RE = /\bwild[- ]?type\b|\bWT\b|\bunaltered\b|\bnot (?:[\w-]+ )?(?:mutated|mutant|altered)\b|\bnon[- ]?(?:[\w-]+ )?mutated\b|\bwithout (?:[\w-]+ )?(?:mutations?|alterations?)\b/i;
-
 /**
  * Parts of a request OQL cannot express that a request's words give away, each with a fixed note
- * that replaces the model's own notes on the same topic, or with keep, is shown only when no
- * note of the model's covers it.
+ * that replaces the model's own notes on the same topic.
  */
 const UNEXPRESSIBLE: {
     request: RegExp;
     covered: RegExp;
     note: string;
-    keep?: boolean;
     genes?: number;
 }[] = [
     {
@@ -298,13 +316,6 @@ const UNEXPRESSIBLE: {
         covered: /\bAND\b|both|co-?occur|together|any of/i,
         note:
             'co-occurrence: OQL shows samples altered in any of the tracks, not only those altered in all of them; the Mutual Exclusivity tab shows which alterations co-occur',
-    },
-    {
-        request: ABSENCE_RE,
-        keep: true,
-        covered: /wild|\bWT\b|unaltered|\bnot\b.*\b(?:mutated|mutant|altered)|non-?(?:[\w-]+ )?mutated|without/i,
-        note:
-            'wild-type: OQL selects samples with an alteration, never samples without one',
     },
     {
         request: /\bbi-?allelic\b|\btwo hits?\b|\bone (?:hit|allele|copy)\b|\bboth alleles\b|\bzygosity\b|\bheterozygous mutation/i,
@@ -326,14 +337,10 @@ function unsupportedNotes(args: any, prompt: string, dsl: OqlQuery): Issue[] {
     const found = UNEXPRESSIBLE.filter(
         u => u.request.test(prompt) && genes >= (u.genes ?? 0)
     );
-    const model = modelNotes(args);
-    const notes = model.filter(
-        n => !found.some(u => !u.keep && u.covered.test(n))
+    const notes = modelNotes(args).filter(
+        n => !found.some(u => u.covered.test(n))
     );
-    const added = found
-        .filter(u => !(u.keep && model.some(n => u.covered.test(n))))
-        .map(u => u.note);
-    return [...notes, ...added].map(n => ({
+    return [...notes, ...found.map(u => u.note)].map(n => ({
         code: 'NOT_EXPRESSIBLE',
         path: [],
         message: `Not in the query: ${n}`,
@@ -818,14 +825,14 @@ export async function translate(
     const domainsShown: DomainsShown = new Map();
     let rejectQuestioned = false;
 
-    const analysis = analysisRejection(input.prompt);
-    if (analysis) {
+    const fixed = fixedRejection(input.prompt);
+    if (fixed) {
         trace.push({
             tool: REJECT_TOOL,
-            input: { message: analysis },
+            input: { message: fixed },
             ok: true,
         });
-        return { kind: 'rejected', message: analysis, trace, usage };
+        return { kind: 'rejected', message: fixed, trace, usage };
     }
 
     for (let submits = 0; submits < MAX_SUBMITS; submits++) {
@@ -854,7 +861,6 @@ export async function translate(
             !!reject &&
             !rejectQuestioned &&
             submits < MAX_SUBMITS - 1 &&
-            !ABSENCE_RE.test(input.prompt) &&
             !rejection.startsWith(NOT_A_QUERY);
         const genes = questionable
             ? await namedGenes(input.prompt, input.portal)

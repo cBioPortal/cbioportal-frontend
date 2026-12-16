@@ -1,6 +1,6 @@
 import { deserialize, serialize } from 'node:v8';
 import { generateText } from 'ai';
-import { analysisRejection, translate } from './translate.js';
+import { fixedRejection, translate, WILD_TYPE_REJECTION } from './translate.js';
 
 // Jest's node environment does not expose Node's structuredClone global.
 if (!globalThis.structuredClone)
@@ -212,22 +212,6 @@ describe('translate with what OQL cannot express', () => {
         ]);
     });
 
-    it('keeps the model note naming the wild-type gene, without a missing-gene warning', async () => {
-        modelCalls({
-            toolName: 'submit_query',
-            input: {
-                query: { tracks: [gene('EGFR', [{ type: 'mutation' }])] },
-                unsupported: ['TP53 wild-type'],
-            },
-        });
-        const r = await run('EGFR mutant, TP53 wild-type');
-        if (r.kind !== 'ok') throw new Error(r.kind);
-        expect(notesOf(r)).toEqual(['Not in the query: TP53 wild-type']);
-        expect(r.warnings?.map(w => w.code)).not.toContain(
-            'PROMPT_GENE_MISSING'
-        );
-    });
-
     it('notes co-occurrence the model left out, only with two or more genes', async () => {
         modelCalls(
             {
@@ -320,7 +304,7 @@ describe('translate with what OQL cannot express', () => {
             'VHL genes non functional',
             'VHL non function',
         ])
-            expect(analysisRejection(prompt)).toBeUndefined();
+            expect(fixedRejection(prompt)).toBeUndefined();
     });
 
     it('accepts a rejection of a family too large to list', async () => {
@@ -349,16 +333,59 @@ describe('translate with what OQL cannot express', () => {
         expect(r).toMatchObject({ kind: 'rejected' });
     });
 
-    it('accepts a rejection of a request for wild-type genes', async () => {
-        modelCalls({
-            toolName: 'reject_request',
-            input: {
-                message: 'OQL cannot select samples without an alteration',
-            },
-        });
-        const r = await run('KRAS WT patients');
-        expect(generate).toHaveBeenCalledTimes(1);
-        expect(r).toMatchObject({ kind: 'rejected' });
+    it('rejects any wild-type filter without calling the model', async () => {
+        for (const prompt of [
+            'KRAS WT patients',
+            'EGFR mutant, TP53 wild-type',
+            'KRAS wildtype tumors',
+            'kras wild type',
+            'TP53: one mutation and one wildtype',
+            'TP53 mutated but not KRAS mutated',
+            'KRAS unmutated',
+            'lung tumors without KRAS mutations',
+        ]) {
+            const r = await run(prompt);
+            expect(r).toMatchObject({
+                kind: 'rejected',
+                message: WILD_TYPE_REJECTION,
+            });
+        }
+        expect(generate).not.toHaveBeenCalled();
+    });
+
+    it('rejects variants named other than by a protein change without calling the model', async () => {
+        const cases: [string, string][] = [
+            ['EGFRvIII', 'EGFRvIII'],
+            ['EGFR vIII amplified tumors', 'EGFR vIII'],
+            ['AR-V7 in prostate cancer', 'AR-V7'],
+            ['MET c.3028+1G>C', 'c.3028+1G>C'],
+            ['TP53 rs1042522', 'rs1042522'],
+        ];
+        for (const [prompt, name] of cases) {
+            const r = await run(prompt);
+            expect(r).toMatchObject({ kind: 'rejected' });
+            expect((r as any).message).toMatch(
+                new RegExp(
+                    `^OQL cannot select ${name.replace(/[.+]/g, '\\$&')}:`
+                )
+            );
+        }
+        expect(generate).not.toHaveBeenCalled();
+    });
+
+    it('does not reject protein changes, exons, fusions or WT1', () => {
+        for (const prompt of [
+            'BRAF V600E',
+            'KRAS G12C vs G12D',
+            'WT1 mutations',
+            'MET exon 14 skipping',
+            'EML4-ALK fusions',
+            'ERBB2 exon 20 insertions',
+            'BRCA1 VUS',
+            'TP53 without truncating mutations',
+            'Show me samples without truncating TP53 mutations',
+        ])
+            expect(fixedRejection(prompt)).toBeUndefined();
     });
 
     it('accepts a second rejection, and one that names no gene', async () => {
@@ -398,7 +425,7 @@ describe('translate with what OQL cannot express', () => {
             },
             { toolName: 'submit_query', input: negated('MISSENSE') }
         );
-        const notMutated = await run('KRAS not mutated');
+        const notMutated = await run('KRAS mutations');
         expect(generate).toHaveBeenCalledTimes(2);
         if (notMutated.kind !== 'ok') throw new Error(notMutated.kind);
         expect(notMutated.oql).toBe('KRAS: MUT;');
