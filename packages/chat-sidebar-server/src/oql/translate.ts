@@ -252,6 +252,10 @@ const ANALYSES: {
         message: 'OQL has no methylation data',
     },
     {
+        request: /(?<!non[- ]?)\bfunctional\b[\s\S]*\bnon[- ]?function|\bnon[- ]?function[\s\S]*(?<!non[- ]?)\bfunctional\b/i,
+        message: 'it cannot compare functional with non-functional genes',
+    },
+    {
         request: /\b(?:vs\.?|versus)\s|\bagainst\b/i,
         unless: /[<>=]|\b(?:high|low|over|under|above|below|up|down)\w*\b/i,
         also: /\b(?:mRNA|expression|protein)\b/i,

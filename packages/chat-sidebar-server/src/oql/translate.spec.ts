@@ -281,6 +281,7 @@ describe('translate with what OQL cannot express', () => {
             'KYAT1 high vs low overall survival',
             'VHL methylated',
             'NRF2 mRNA level vs amplification',
+            'VHL Genes functional vs VHL gene non functional',
         ]) {
             const r = await run(prompt);
             expect(r).toMatchObject({
@@ -316,6 +317,8 @@ describe('translate with what OQL cannot express', () => {
             'cxcl13 amplification versus cxcl13 mutations',
             'EGFR expression > 2 vs EGFR amplification',
             'KRAS G12C vs G12D',
+            'VHL genes non functional',
+            'VHL non function',
         ])
             expect(analysisRejection(prompt)).toBeUndefined();
     });
