@@ -232,7 +232,9 @@ test.describe('results page pathways tab with unprofiled genes', () => {
                 '&gene_list=EGFR%2520ERBB2%2520PDGFRA%2520MET%2520KRAS%2520NRAS%2520HRAS%2520NF1%2520SPRY2%2520FOXO1%2520FOXO3%2520AKT1%2520AKT2%2520AKT3%2520PIK3R1%2520PIK3CA%2520PTEN' +
                 '&geneset_list=%20&tab_index=tab_visualize&Action=Submit'
         );
-        await expect(page.locator('#cy')).toBeVisible({ timeout: 30000 });
+        // The tab stays empty until the mutations of all 17 genes are annotated,
+        // which takes Genome Nexus and OncoKB more than 30 seconds at times.
+        await expect(page.locator('#cy')).toBeVisible({ timeout: 60000 });
         await waitForNetworkQuiet(page, 30000);
         // The diagram keeps fetching alteration data for genes added by the
         // pathway (separate from the initial page network calls), showing a
