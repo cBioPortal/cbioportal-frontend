@@ -146,3 +146,166 @@ describe('translate with domains', () => {
         expect(codes(r.errors)).toEqual(['DOMAIN_AMBIGUOUS']);
     });
 });
+
+/** Makes the model make these tool calls in turn, one per turn. */
+function modelCalls(...calls: { toolName: string; input: object }[]) {
+    calls.forEach((c, i) =>
+        generate.mockResolvedValueOnce({
+            usage: { inputTokenDetails: {}, outputTokens: 0 },
+            toolCalls: [{ toolCallId: `call${i}`, ...c }],
+            finishReason: 'tool-calls',
+            text: '',
+            response: { messages: [] },
+        })
+    );
+}
+
+const gene = (symbol: string, alterations: object[] = []) => ({
+    kind: 'gene',
+    gene: symbol,
+    alterations,
+});
+const notesOf = (r: { warnings?: { code: string; message: string }[] }) =>
+    (r.warnings ?? [])
+        .filter(w => w.code === 'NOT_EXPRESSIBLE')
+        .map(w => w.message);
+
+describe('translate with what OQL cannot express', () => {
+    it('always makes the model call a tool', async () => {
+        modelCalls({
+            toolName: 'submit_query',
+            input: { query: { tracks: [gene('KRAS')] } },
+        });
+        await run('KRAS');
+        expect(generate.mock.calls[0][0].toolChoice).toBe('required');
+    });
+
+    it('shows the parts the model could not express, beside or inside the query', async () => {
+        modelCalls({
+            toolName: 'submit_query',
+            input: {
+                query: {
+                    tracks: [gene('KRAS', [{ type: 'mutation' }])],
+                    unsupported: ['clinical stage IV'],
+                },
+            },
+        });
+        const r = await run('stage IV KRAS mutations');
+        expect(r.kind).toBe('ok');
+        if (r.kind !== 'ok') return;
+        expect(r.oql).toBe('KRAS: MUT;');
+        expect(notesOf(r)).toEqual(['Not in the query: clinical stage IV']);
+    });
+
+    it('replaces the model note on a known topic with the fixed one', async () => {
+        modelCalls({
+            toolName: 'submit_query',
+            input: {
+                query: { tracks: [gene('KRAS', [{ type: 'mutation' }])] },
+                unsupported: [
+                    'KRAS wild-type: filter for them in the study view',
+                ],
+            },
+        });
+        const r = await run('KRAS WT patients');
+        if (r.kind !== 'ok') throw new Error(r.kind);
+        expect(notesOf(r)).toEqual([
+            expect.stringContaining(
+                'the samples this query shows as unaltered are the wild-type ones'
+            ),
+        ]);
+    });
+
+    it('notes co-occurrence the model left out, only with two or more genes', async () => {
+        modelCalls(
+            {
+                toolName: 'submit_query',
+                input: {
+                    query: {
+                        tracks: [
+                            gene('TP53', [{ type: 'mutation' }]),
+                            gene('KRAS', [{ type: 'cna', level: 'AMP' }]),
+                        ],
+                    },
+                },
+            },
+            {
+                toolName: 'submit_query',
+                input: { query: { tracks: [gene('TP53')] } },
+            }
+        );
+        const both = await run('TP53: MUT AND KRAS: AMP');
+        if (both.kind !== 'ok') throw new Error(both.kind);
+        expect(notesOf(both)).toEqual([
+            expect.stringContaining('co-occurrence'),
+        ]);
+        const one = await run('TP53 AND');
+        if (one.kind !== 'ok') throw new Error(one.kind);
+        expect(notesOf(one)).toEqual([]);
+    });
+
+    it('sends a rejection back once when the request names a gene', async () => {
+        modelCalls(
+            {
+                toolName: 'reject_request',
+                input: { message: 'Which alterations of TP53?' },
+            },
+            {
+                toolName: 'submit_query',
+                input: { query: { tracks: [gene('TP53')] } },
+            }
+        );
+        const r = await run('TP53 correlated genes');
+        expect(generate).toHaveBeenCalledTimes(2);
+        expect(r.kind).toBe('ok');
+        if (r.kind !== 'ok') return;
+        expect(r.oql).toBe('TP53');
+        expect(notesOf(r)).toEqual([expect.stringContaining('Co-expression')]);
+    });
+
+    it('accepts a second rejection, and one that names no gene', async () => {
+        modelCalls(
+            { toolName: 'reject_request', input: { message: 'first' } },
+            { toolName: 'reject_request', input: { message: 'second' } },
+            { toolName: 'reject_request', input: { message: 'no genes' } }
+        );
+        const named = await run('TP53 correlated genes');
+        expect(named).toMatchObject({ kind: 'rejected', message: 'second' });
+        const none = await run('resident macrophages');
+        expect(none).toMatchObject({ kind: 'rejected', message: 'no genes' });
+        expect(generate).toHaveBeenCalledTimes(3);
+    });
+
+    it('sends back a negated mutation class the request does not mention', async () => {
+        const negated = (cls: string) => ({
+            query: {
+                tracks: [
+                    gene('KRAS', [
+                        {
+                            type: 'mutation',
+                            negate: true,
+                            match: { by: 'class', value: cls },
+                        },
+                    ]),
+                ],
+            },
+        });
+        modelCalls(
+            { toolName: 'submit_query', input: negated('MISSENSE') },
+            {
+                toolName: 'submit_query',
+                input: {
+                    query: { tracks: [gene('KRAS', [{ type: 'mutation' }])] },
+                },
+            },
+            { toolName: 'submit_query', input: negated('MISSENSE') }
+        );
+        const notMutated = await run('KRAS not mutated');
+        expect(generate).toHaveBeenCalledTimes(2);
+        if (notMutated.kind !== 'ok') throw new Error(notMutated.kind);
+        expect(notMutated.oql).toBe('KRAS: MUT;');
+        const otherThan = await run('KRAS mutations other than missense');
+        if (otherThan.kind !== 'ok') throw new Error(otherThan.kind);
+        expect(otherThan.oql).toBe('KRAS: MUT!=MISSENSE;');
+    });
+});
