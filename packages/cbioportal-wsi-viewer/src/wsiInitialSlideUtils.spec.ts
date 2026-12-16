@@ -205,4 +205,73 @@ describe('chooseInitialServableSlide requested image', () => {
             })
         ).toBe(hne);
     });
+
+    describe('slide keys in the other form', () => {
+        const sample = makeSample('S-1', [], { parts: [] });
+        const newKey = {
+            slide: makeSlide({ slide_key: 'WSI-0224-c7f9-4ba8-f4a6' }),
+            sample,
+        };
+        const oldKey = {
+            slide: makeSlide({ slide_key: '1111aaaa2222' }),
+            sample,
+        };
+        const other = {
+            slide: makeSlide({ slide_key: 'WSI-ffff-ffff-ffff-ffff' }),
+            sample,
+        };
+
+        it('resolves a 12-hex hash or link key to its WSI- slide', () => {
+            expect(
+                chooseInitialServableSlide([other, newKey], {
+                    preferredSlideId: '0224c7f94ba8',
+                    stainFilter: 'all',
+                })
+            ).toBe(newKey);
+            expect(
+                chooseInitialServableSlide([other, newKey], {
+                    requestedSlideKey: '0224c7f94ba8',
+                    stainFilter: 'all',
+                })
+            ).toBe(newKey);
+        });
+
+        it('resolves a WSI- link key to its 12-hex slide', () => {
+            expect(
+                chooseInitialServableSlide([other, oldKey], {
+                    requestedSlideKey: 'WSI-1111-aaaa-2222-3333',
+                    stainFilter: 'all',
+                })
+            ).toBe(oldKey);
+        });
+
+        it('keeps the hash ahead of the link and exact keys ahead of the other form', () => {
+            expect(
+                chooseInitialServableSlide([other, newKey, oldKey], {
+                    preferredSlideId: '0224c7f94ba8',
+                    requestedSlideKey: '1111aaaa2222',
+                    stainFilter: 'all',
+                })
+            ).toBe(newKey);
+            const exact = {
+                slide: makeSlide({ slide_key: '0224c7f94ba8' }),
+                sample,
+            };
+            expect(
+                chooseInitialServableSlide([newKey, exact], {
+                    preferredSlideId: '0224c7f94ba8',
+                    stainFilter: 'all',
+                })
+            ).toBe(exact);
+        });
+
+        it('does not match a different WSI- key with the same first 12 hex', () => {
+            expect(
+                chooseInitialServableSlide([other, newKey], {
+                    requestedSlideKey: 'WSI-0224-c7f9-4ba8-0000',
+                    stainFilter: 'all',
+                })
+            ).toBe(other);
+        });
+    });
 });

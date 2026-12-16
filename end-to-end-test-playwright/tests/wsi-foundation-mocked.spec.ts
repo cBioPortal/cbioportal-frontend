@@ -5,6 +5,8 @@ import {
     PATIENT_ID,
     SLIDE_KEY,
     SECOND_SLIDE_KEY,
+    WSI_SLIDE_KEY,
+    WSI_SECOND_SLIDE_KEY,
     CLINICAL_CANCER_TYPE,
     sealedSourceFor,
     TileServerRequest,
@@ -244,6 +246,81 @@ if (process.env.PW_SUITE === 'wsi') {
             await expect(
                 page.getByTestId(`wsi-slide-item-${SLIDE_KEY}`)
             ).toHaveAttribute('aria-current', 'true', { timeout: 30000 });
+        });
+
+        test('shows a WSI- slide key as its Slide ID and opens it from a 12-hex link', async ({
+            page,
+        }) => {
+            const tileServerRequests: TileServerRequest[] = [];
+            await installFoundationMocks(page, {
+                includeSecondSlide: true,
+                wsiSlideKeys: true,
+                tileServerRequests,
+            });
+
+            await page.goto(
+                `/wsi/patient/${PATIENT_ID}?studyId=${STUDY_ID}&slideKey=${SECOND_SLIDE_KEY}`
+            );
+
+            await expect(
+                page.getByTestId(`wsi-slide-item-${WSI_SECOND_SLIDE_KEY}`)
+            ).toHaveAttribute('aria-current', 'true', { timeout: 30000 });
+            await expect(
+                page.getByTestId('wsi-requested-slide-unavailable')
+            ).toHaveCount(0);
+            await expect(page.getByText(WSI_SECOND_SLIDE_KEY)).toBeVisible({
+                timeout: 30000,
+            });
+            await expect
+                .poll(() => tileServerRequests.map(requestedSlideKey), {
+                    timeout: 30000,
+                })
+                .toContain(WSI_SECOND_SLIDE_KEY);
+            expectSlideAddressedByKey(tileServerRequests, [
+                WSI_SLIDE_KEY,
+                WSI_SECOND_SLIDE_KEY,
+            ]);
+            await expect
+                .poll(() => new URL(page.url()).hash, { timeout: 30000 })
+                .toContain(`slide=${WSI_SECOND_SLIDE_KEY}`);
+        });
+
+        test('opens a WSI- slide from a 12-hex coordinate hash', async ({
+            page,
+        }) => {
+            await installFoundationMocks(page, {
+                includeSecondSlide: true,
+                wsiSlideKeys: true,
+            });
+
+            await page.goto(
+                `/wsi/patient/${PATIENT_ID}?studyId=${STUDY_ID}&slideKey=${WSI_SLIDE_KEY}#wsi:slide=${SECOND_SLIDE_KEY}&x=256&y=256&z=0.75`
+            );
+
+            await expect(
+                page.getByTestId(`wsi-slide-item-${WSI_SECOND_SLIDE_KEY}`)
+            ).toHaveAttribute('aria-current', 'true', { timeout: 30000 });
+            await expect
+                .poll(() => new URL(page.url()).hash, { timeout: 30000 })
+                .toContain(`slide=${WSI_SECOND_SLIDE_KEY}`);
+        });
+
+        test('opens a 12-hex slide from a WSI- link', async ({ page }) => {
+            await installFoundationMocks(page, { includeSecondSlide: true });
+
+            await page.goto(
+                `/wsi/patient/${PATIENT_ID}?studyId=${STUDY_ID}&slideKey=${WSI_SECOND_SLIDE_KEY}`
+            );
+
+            await expect(
+                page.getByTestId(`wsi-slide-item-${SECOND_SLIDE_KEY}`)
+            ).toHaveAttribute('aria-current', 'true', { timeout: 30000 });
+            await expect(
+                page.getByTestId('wsi-requested-slide-unavailable')
+            ).toHaveCount(0);
+            await expect(
+                page.getByText('WSI-fedc-ba98-7654', { exact: true })
+            ).toBeVisible({ timeout: 30000 });
         });
 
         test('shows a notice and the default slide for an unknown slideKey without requesting it', async ({

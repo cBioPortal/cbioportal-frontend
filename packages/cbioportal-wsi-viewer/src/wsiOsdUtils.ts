@@ -2,6 +2,7 @@ import { TileMetadata } from './wsiViewerTypes';
 import { hasWsiHashViewport, WsiHashState } from './wsiViewStateUtils';
 import { buildWsiTileUrl } from './wsiUrls';
 import { WSI_THEME } from './wsiTheme';
+import { slideKeysMatch } from './wsiSlideId';
 
 const OSD_NAVIGATOR_BOTTOM_OFFSET_PX = '48px';
 /** The navigator scales with the viewer; this keeps it small in a tall one. */
@@ -227,7 +228,7 @@ export function restoreOrHomeViewport({
 
     if (
         hasWsiHashViewport(hashState) &&
-        hashState.slideId === selectedSlideId
+        slideKeysMatch(hashState.slideId, selectedSlideId)
     ) {
         const maxX = meta?.dimensions.width
             ? meta.dimensions.width - 1

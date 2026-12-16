@@ -20,6 +20,7 @@ import SampleMarker, {
 import SampleManager from 'pages/patientView/SampleManager';
 import { ISampleMetaDeta } from 'pages/patientView/timeline/TimelineWrapper';
 import { ClinicalEvent } from 'cbioportal-ts-api-client';
+import { ClinicalEventTypeExtension } from './clinicalEventTypeExtension';
 import { getColor } from 'cbioportal-frontend-commons';
 import ReactMarkdown from 'react-markdown';
 
@@ -580,6 +581,44 @@ export function buildBaseConfig(
             },
         ],
     };
+
+    return baseConfig;
+}
+
+/**
+ * Adds event types the page draws itself (see ClinicalEventTypeExtension) to
+ * a timeline config, with `events` passed to their renderers. Apply it after
+ * any portal-specific config, which can replace the sort order and track
+ * structures.
+ */
+export function applyEventTypeExtensions(
+    baseConfig: ITimelineConfig,
+    extensions: ClinicalEventTypeExtension[],
+    caseMetaData: ISampleMetaDeta,
+    events: ClinicalEvent[]
+) {
+    const sortOrder = (baseConfig.sortOrder = baseConfig.sortOrder || []);
+    const trackStructures = (baseConfig.trackStructures =
+        baseConfig.trackStructures || []);
+    const renderers = (baseConfig.trackEventRenderers =
+        baseConfig.trackEventRenderers || []);
+    extensions.forEach(extension => {
+        if (extension.sortOrder) {
+            const { label, after } = extension.sortOrder;
+            const at = sortOrder.indexOf(after);
+            sortOrder.splice(at < 0 ? sortOrder.length : at + 1, 0, label);
+        }
+        if (extension.trackStructure) {
+            trackStructures.push([
+                extension.eventType.toUpperCase(),
+                ...extension.trackStructure,
+            ]);
+        }
+        if (extension.trackEventConfig) {
+            // Ahead of the generic renderers, so the extension's wins.
+            renderers.unshift(extension.trackEventConfig(caseMetaData, events));
+        }
+    });
 
     return baseConfig;
 }

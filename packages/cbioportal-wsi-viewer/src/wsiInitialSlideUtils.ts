@@ -1,5 +1,6 @@
 import { Sample, Slide, WsiStainFilter } from './wsiViewerTypes';
 import { matchesWsiStainFilter } from './wsiSlideUtils';
+import { slideKeysMatch } from './wsiSlideId';
 
 export interface InitialSlideEntry {
     slide: Slide;
@@ -20,13 +21,17 @@ export interface InitialSlideOptions {
 /**
  * Picks the initial slide. Precedence: the hash slide, then the requested
  * link slide, then the default ranking (preferred sample and stain, H&E,
- * first). Unknown IDs fall through to the next level.
+ * first). Unknown IDs fall through to the next level. A hash or link key
+ * matches its own key first, then the same slide's key in the other form
+ * (see `slideKeysMatch`).
  */
 export function chooseInitialServableSlide(
     allSlides: Iterable<InitialSlideEntry>,
     options: InitialSlideOptions
 ): InitialSlideEntry | undefined {
+    let preferredOtherForm: InitialSlideEntry | undefined;
     let requested: InitialSlideEntry | undefined;
+    let requestedOtherForm: InitialSlideEntry | undefined;
     let preferredSampleMatchingStain: InitialSlideEntry | undefined;
     let preferredSampleHne: InitialSlideEntry | undefined;
     let preferredSampleAny: InitialSlideEntry | undefined;
@@ -49,12 +54,19 @@ export function chooseInitialServableSlide(
         ) {
             return entry;
         }
+        if (slideKeysMatch(entry.slide.slide_key, options.preferredSlideId)) {
+            preferredOtherForm = preferredOtherForm ?? entry;
+        }
 
         if (
             options.requestedSlideKey &&
             entry.slide.slide_key === options.requestedSlideKey
         ) {
             requested = requested ?? entry;
+        } else if (
+            slideKeysMatch(entry.slide.slide_key, options.requestedSlideKey)
+        ) {
+            requestedOtherForm = requestedOtherForm ?? entry;
         }
 
         const inPreferredSample =
@@ -85,7 +97,9 @@ export function chooseInitialServableSlide(
     }
 
     return (
+        preferredOtherForm ??
         requested ??
+        requestedOtherForm ??
         preferredSampleMatchingStain ??
         preferredSampleHne ??
         preferredSampleAny ??
