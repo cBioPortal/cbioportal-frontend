@@ -58,7 +58,6 @@ import MrnaCustomGeneListEditor from 'pages/patientView/mrna/MrnaCustomGeneListE
 import {
     MRNA_TAB_PICKER_GENE_GROUPS,
     MRNA_TAB_PATIENT_GENE_GROUPS,
-    getGeneGroupLabelMeta,
 } from 'pages/patientView/mrna/mrnaTabGeneGroups';
 import styles from 'pages/patientView/mrna/styles.module.scss';
 
@@ -67,13 +66,10 @@ type ExpressionTableRow = {
     entrezGeneId: number;
     symbol: string;
     values: { [sampleId: string]: number };
-    // Ids of the gene groups (labels) this gene belongs to, in chip order.
-    labelIds: string[];
 };
 
 // Fixed expression-table column widths so the panel keeps a constant width.
 const EXPR_GENE_COL_W = 110;
-const EXPR_LABELS_COL_W = 150;
 const EXPR_ADD_COL_W = 30;
 const ADD_ICON_FONT_SIZE = 10;
 const EXPR_SAMPLE_COL_W = 80;
@@ -209,12 +205,17 @@ interface IPoint {
     mutations?: Mutation[];
     copyNumberAlterations?: DiscreteCopyNumberData[];
     structuralVariants?: StructuralVariant[];
+    // Highlighted points at the same spot (same gene, cohort and value),
+    // drawn as one marker. Set only when there are two or more.
+    stacked?: IPoint[];
 }
 
 const RED = '#e8493a';
-// Half-height of the jitter band around a gene row. Kept below the box
-// half-height (h in boxLines) so the jittered cohort dots stay inside the box.
+// Half-height of the jitter band around a gene row, in category units.
 const BOX_BAND = 0.18;
+// Half-height of a cohort's IQR box, in category units (one unit is about
+// 30px): the box extends about 3px beyond the jittered dots on each side.
+const BOX_HALF = 0.345;
 
 // Colors of a reference cohort's box, cohort dots and violin. With a single
 // cohort everything is drawn in the neutral grays; with several, each cohort
@@ -248,7 +249,7 @@ const COHORT_COLORS: { [mode in ReferenceCohortMode]: ICohortColors } = {
 };
 // Gap between the cohort groups of neighboring genes, in category units
 // (one unit per cohort box).
-const COHORT_GROUP_GAP = 1;
+const COHORT_GROUP_GAP = 0.6;
 // Matches the axis line color of CBIOPORTAL_VICTORY_THEME.
 const GENE_AXIS_COLOR = 'black';
 const OUTLIER_HI_PERCENTILE = 0.95; // patient ≥ 95th percentile = over-expressed
@@ -454,28 +455,21 @@ function hash01(s: string): number {
     return ((h >>> 0) % 10000) / 10000;
 }
 
-// Victory data component: render the numbered sample bubble at the point.
-// Reuses the same SampleInline + SampleLabelHTML the patient header uses, so
-// the bubble color and size match the header strip. The hover tooltip drops
-// SampleInline's clinical-data table in favor of this gene's expression value,
-// the patient z-score, and the sample's other alterations in the gene
-// (mutations / CNA / SVs), rendered with the Plots-tab tooltip section helpers.
 const BUBBLE_SIZE = 12;
-const HighlightSampleMarker: React.FunctionComponent<any> = props => {
-    const { x, y, datum, sampleManager } = props;
-    if (x == null || y == null || !datum) {
-        return null;
-    }
-    const sampleId: string = datum.sampleId;
-    const label = (sampleManager && sampleManager.sampleLabels[sampleId]) || '';
-    const color =
-        (sampleManager && sampleManager.sampleColors[sampleId]) || RED;
-    const sample =
-        sampleManager &&
-        sampleManager.samples.find((s: any) => s.id === sampleId);
-    const bubble = (
-        <SampleLabelHTML label={label} color={color} fillOpacity={1} />
-    );
+const STACKED_LABEL_FONT_SIZE = 7;
+
+function sampleLabelOf(sampleManager: any, sampleId: string): string {
+    return (sampleManager && sampleManager.sampleLabels[sampleId]) || '';
+}
+
+function sampleColorOf(sampleManager: any, sampleId: string): string {
+    return (sampleManager && sampleManager.sampleColors[sampleId]) || RED;
+}
+
+// Tooltip lines for one highlighted point: the gene's expression value, the
+// patient z-score and percentile in the row's cohort, and the sample's other
+// alterations in the gene (mutations / CNA / SVs).
+function sampleTooltipBody(datum: IPoint): React.ReactNode | undefined {
     const lines: React.ReactNode[] = [];
     if (datum.geneSymbol && datum.rawValue !== undefined) {
         lines.push(
@@ -534,7 +528,148 @@ const HighlightSampleMarker: React.FunctionComponent<any> = props => {
             </div>
         );
     }
-    const extraBody = lines.length > 0 ? <>{lines}</> : undefined;
+    return lines.length > 0 ? <>{lines}</> : undefined;
+}
+
+// Message drawn in place of a gene row's box when its cohort has no data:
+// starts just past the low end of the value axis and reads along the row
+// (rotated with the row in the swapped layout).
+const EmptyCohortLabel: React.FunctionComponent<any> = props => {
+    const { x, y, datum, swap } = props;
+    if (x == null || y == null || !datum) {
+        return null;
+    }
+    return (
+        <text
+            data-test="mrna-empty-cohort"
+            x={swap ? x : x + 8}
+            y={swap ? y - 8 : y}
+            transform={swap ? `rotate(-90, ${x}, ${y - 8})` : undefined}
+            dominantBaseline="central"
+            textAnchor="start"
+            fontSize={11}
+            fontStyle="italic"
+            fill="#888"
+        >
+            {datum.text}
+        </text>
+    );
+};
+
+// Several of the patient's samples at the same spot: one pill labelled with
+// their sample numbers ("1/2"), whose tooltip lists each sample.
+const StackedSampleMarker: React.FunctionComponent<{
+    x: number;
+    y: number;
+    points: IPoint[];
+    sampleManager: any;
+}> = ({ x, y, points, sampleManager }) => {
+    const ids = points.map(p => p.sampleId!);
+    const text = ids.map(id => sampleLabelOf(sampleManager, id)).join('/');
+    const colors = _.uniq(ids.map(id => sampleColorOf(sampleManager, id)));
+    const fill = colors.length === 1 ? colors[0] : 'black';
+    const width = Math.max(
+        BUBBLE_SIZE,
+        Math.ceil(getTextWidth(text, 'Arial', `${STACKED_LABEL_FONT_SIZE}px`)) +
+            6
+    );
+    const overlay = (
+        <div style={{ maxHeight: 400, maxWidth: 600, overflow: 'auto' }}>
+            {points.map((p, i) => (
+                <div
+                    key={p.sampleId}
+                    style={
+                        i > 0
+                            ? {
+                                  marginTop: 6,
+                                  paddingTop: 4,
+                                  borderTop: '1px solid #eee',
+                              }
+                            : undefined
+                    }
+                >
+                    <h5 style={{ marginBottom: 1 }}>
+                        <span style={{ marginRight: 4 }}>
+                            <SampleLabelHTML
+                                label={sampleLabelOf(
+                                    sampleManager,
+                                    p.sampleId!
+                                )}
+                                color={sampleColorOf(
+                                    sampleManager,
+                                    p.sampleId!
+                                )}
+                                fillOpacity={1}
+                            />
+                        </span>
+                        {p.sampleId}
+                    </h5>
+                    <div style={{ fontSize: 13, color: '#333' }}>
+                        {sampleTooltipBody(p)}
+                    </div>
+                </div>
+            ))}
+        </div>
+    );
+    return (
+        <DefaultTooltip placement="top" mouseEnterDelay={0.1} overlay={overlay}>
+            <g data-test="mrna-stacked-sample-marker">
+                <rect
+                    x={x - width / 2}
+                    y={y - BUBBLE_SIZE / 2}
+                    width={width}
+                    height={BUBBLE_SIZE}
+                    rx={BUBBLE_SIZE / 2}
+                    fill={fill}
+                />
+                <text
+                    x={x}
+                    y={y}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize={STACKED_LABEL_FONT_SIZE}
+                    fontWeight="bold"
+                    fill="white"
+                    style={{ cursor: 'default' }}
+                >
+                    {text}
+                </text>
+            </g>
+        </DefaultTooltip>
+    );
+};
+
+// Victory data component: render the numbered sample bubble at the point.
+// Reuses the same SampleInline + SampleLabelHTML the patient header uses, so
+// the bubble color and size match the header strip; its hover tooltip shows
+// sampleTooltipBody in place of SampleInline's clinical-data table.
+const HighlightSampleMarker: React.FunctionComponent<any> = props => {
+    const { x, y, datum, sampleManager } = props;
+    if (x == null || y == null || !datum) {
+        return null;
+    }
+    if (datum.stacked && datum.stacked.length > 1) {
+        return (
+            <StackedSampleMarker
+                x={x}
+                y={y}
+                points={datum.stacked}
+                sampleManager={sampleManager}
+            />
+        );
+    }
+    const sampleId: string = datum.sampleId;
+    const sample =
+        sampleManager &&
+        sampleManager.samples.find((s: any) => s.id === sampleId);
+    const bubble = (
+        <SampleLabelHTML
+            label={sampleLabelOf(sampleManager, sampleId)}
+            color={sampleColorOf(sampleManager, sampleId)}
+            fillOpacity={1}
+        />
+    );
+    const extraBody = sampleTooltipBody(datum);
     return (
         <foreignObject
             x={x - BUBBLE_SIZE / 2}
@@ -1167,29 +1302,6 @@ export default class MrnaTabContent extends React.Component<
         this.plotsStore.setMrnaTabSelections([...current, ...toAdd]);
     }
 
-    // --- Gene-group "labels" ------------------------------------------------
-    // Each gene group a gene belongs to is shown as a small chip in the
-    // expression table's Labels column.
-
-    // gene symbol (UPPER) -> ids of the groups that contain it, in chip order
-    // (static presets first, then patient-derived dynamic groups). Membership
-    // for the dynamic groups is resolved from the patient's own data.
-    @computed get labelIdsBySymbolUpper(): { [symUpper: string]: string[] } {
-        const out: { [symUpper: string]: string[] } = {};
-        const add = (symbol: string, id: string) => {
-            const key = symbol.toUpperCase();
-            (out[key] = out[key] || []).push(id);
-        };
-        MRNA_TAB_PICKER_GENE_GROUPS.forEach(g =>
-            g.genes.forEach(sym => add(sym, g.id))
-        );
-        const dynamic = this.plotsStore.dynamicGroupSymbols;
-        MRNA_TAB_PATIENT_GENE_GROUPS.forEach(g =>
-            (dynamic[g.id] || []).forEach(sym => add(sym, g.id))
-        );
-        return out;
-    }
-
     // Adds or removes a single gene's symbol token on the chart.
     @action.bound
     toggleGeneOnChart(symbol: string) {
@@ -1204,40 +1316,6 @@ export default class MrnaTabContent extends React.Component<
         } else {
             this.plotsStore.setMrnaTabSelections([...current, symbol]);
         }
-    }
-
-    // A single GitHub-style label chip — informational only: it shows which
-    // gene set(s) a gene belongs to (full name on hover). Not clickable.
-    private renderLabelChip(id: string): JSX.Element | null {
-        const meta = getGeneGroupLabelMeta(id);
-        if (!meta) return null;
-        return (
-            <DefaultTooltip
-                key={id}
-                placement="top"
-                mouseEnterDelay={0.2}
-                overlay={<span>{meta.label}</span>}
-            >
-                <span
-                    style={{
-                        display: 'inline-block',
-                        padding: '0 5px',
-                        marginRight: 3,
-                        borderRadius: 8,
-                        fontSize: 9,
-                        fontWeight: 'bold',
-                        lineHeight: '14px',
-                        letterSpacing: 0.3,
-                        border: `1px solid ${meta.color}`,
-                        backgroundColor: meta.color,
-                        color: '#fff',
-                        whiteSpace: 'nowrap',
-                    }}
-                >
-                    {meta.abbrev}
-                </span>
-            </DefaultTooltip>
-        );
     }
 
     @observable coExpressionDialogOpen: boolean = false;
@@ -1388,6 +1466,20 @@ export default class MrnaTabContent extends React.Component<
         return result;
     }
 
+    // Expression values of the patient's highlighted samples, per gene. A
+    // sample need not be in a cohort to be compared against it ("All other
+    // samples" leaves out the patient's own cancer type).
+    @computed get highlightedExpressionByGene(): {
+        [entrezGeneId: number]: NumericGeneMolecularData[];
+    } {
+        return _.groupBy(
+            this.plotsStore.mrnaExpressionDataForGenes.result.filter(d =>
+                this.highlightedSampleIds.has(d.sampleId)
+            ),
+            d => d.entrezGeneId
+        );
+    }
+
     // For each (entrezGeneId, cohort mode, patient sampleId), the patient's
     // expression value, its robust z, and its percentile (fraction ≤) within
     // that cohort. Empty if the sample wasn't profiled for that gene.
@@ -1410,23 +1502,27 @@ export default class MrnaTabContent extends React.Component<
                     this.geneCohortStats[entrezId] &&
                     this.geneCohortStats[entrezId][cohort.mode];
                 if (!stats || stats.sortedTransformed.length < 5) return;
-                this.cohortData(entrezId, cohort.mode).forEach(d => {
-                    if (!this.highlightedSampleIds.has(d.sampleId)) return;
-                    if (!Number.isFinite(d.value)) return;
-                    const z = robustZ(
-                        transform(d.value),
-                        stats.median,
-                        stats.mad
-                    );
-                    // Rank on raw values: the log transform preserves order,
-                    // but the log floor clamps low values together and would
-                    // create ties.
-                    const percentile = percentileOf(d.value, stats.sortedRaw);
-                    const byCohort = (out[entrezId] = out[entrezId] || {});
-                    (byCohort[cohort.mode] = byCohort[cohort.mode] || {})[
-                        d.sampleId
-                    ] = { value: d.value, z, percentile };
-                });
+                (this.highlightedExpressionByGene[entrezId] || []).forEach(
+                    d => {
+                        if (!Number.isFinite(d.value)) return;
+                        const z = robustZ(
+                            transform(d.value),
+                            stats.median,
+                            stats.mad
+                        );
+                        // Rank on raw values: the log transform preserves order,
+                        // but the log floor clamps low values together and would
+                        // create ties.
+                        const percentile = percentileOf(
+                            d.value,
+                            stats.sortedRaw
+                        );
+                        const byCohort = (out[entrezId] = out[entrezId] || {});
+                        (byCohort[cohort.mode] = byCohort[cohort.mode] || {})[
+                            d.sampleId
+                        ] = { value: d.value, z, percentile };
+                    }
+                );
             });
         });
         return out;
@@ -1468,7 +1564,6 @@ export default class MrnaTabContent extends React.Component<
                 d.sampleId
             ] = d.value;
         });
-        const labelsBySymbol = this.labelIdsBySymbolUpper;
         // Walk effectiveGeneSymbols (selection order — set/list order, or the
         // order genes were added individually) rather than mrnaTabGenes.result
         // directly: the gene-fetch API isn't guaranteed to preserve the order
@@ -1489,7 +1584,6 @@ export default class MrnaTabContent extends React.Component<
                     entrezGeneId,
                     symbol,
                     values: byGene[entrezGeneId] || {},
-                    labelIds: labelsBySymbol[symbol.toUpperCase()] || [],
                 };
             });
         return rows;
@@ -1588,25 +1682,6 @@ export default class MrnaTabContent extends React.Component<
                 d.symbol.toUpperCase().indexOf(filterStringUpper) > -1,
             download: d => d.symbol,
         };
-        // Labels column: GitHub-style chips for the gene groups this gene
-        // belongs to.
-        const labelsCol: Column<ExpressionTableRow> = {
-            name: 'Labels',
-            width: EXPR_LABELS_COL_W,
-            togglable: false,
-            headerRender: noWrapHeader,
-            render: d => (
-                <span style={{ whiteSpace: 'normal', lineHeight: '16px' }}>
-                    {d.labelIds.map(id => this.renderLabelChip(id))}
-                </span>
-            ),
-            // Sort by the gene's first (highest-priority) label.
-            sortBy: d => d.labelIds[0] || '',
-            download: d =>
-                d.labelIds
-                    .map(id => getGeneGroupLabelMeta(id)?.abbrev || id)
-                    .join(', '),
-        };
         // Action column: a compact "+" that adds the single gene to the chart,
         // shown as "✓" once it's there (click again to remove).
         const addCol: Column<ExpressionTableRow> = {
@@ -1698,7 +1773,7 @@ export default class MrnaTabContent extends React.Component<
                     d.values[id] === undefined ? '' : `${d.values[id]}`,
             })
         );
-        return [addCol, geneCol, labelsCol, ...sampleCols];
+        return [addCol, geneCol, ...sampleCols];
     }
 
     // Genes where the patient's highlighted sample(s) fall in the top or bottom
@@ -1748,7 +1823,14 @@ export default class MrnaTabContent extends React.Component<
         return _.orderBy(out, o => Math.abs(o.percentile - 0.5), 'desc');
     }
 
+    @computed get valuesAlreadyLogScaled(): boolean {
+        return !!this.plotsStore.mrnaExpressionAlreadyLogScaled.result;
+    }
+
     @computed get canRenderLog(): boolean {
+        if (this.valuesAlreadyLogScaled) {
+            return false;
+        }
         const vals = this.allValues;
         const positives = vals.filter(v => v > 0);
         return (
@@ -1770,6 +1852,57 @@ export default class MrnaTabContent extends React.Component<
     // Clamp a value into the plottable range (log can't render <= 0).
     private clamp(v: number): number {
         return this.useLog ? Math.max(v, this.logFloor) : v;
+    }
+
+    // Gene rows whose cohort has no values to draw, as (gene, cohort) keys.
+    @computed get emptyCohortRows(): Set<string> {
+        const out = new Set<string>();
+        this.plotGenes.forEach(gene => {
+            this.referenceCohorts.forEach(cohort => {
+                const hasData = this.cohortData(
+                    gene.entrezGeneId,
+                    cohort.mode
+                ).some(d => !isNaN(d.value));
+                if (!hasData) {
+                    out.add(`${gene.entrezGeneId}|${cohort.mode}`);
+                }
+            });
+        });
+        return out;
+    }
+
+    // "<cohort> has no samples" labels for the empty gene rows, placed at the
+    // low end of the value axis.
+    @computed get emptyCohortLabels(): JSX.Element | null {
+        if (this.emptyCohortRows.size === 0) {
+            return null;
+        }
+        const swap = this.plotsStore.swapAxes;
+        const valueCoord = this.valueDomain[0];
+        const data: { x: number; y: number; text: string }[] = [];
+        this.plotGenes.forEach((gene, geneIndex) => {
+            this.referenceCohorts.forEach((cohort, cohortIndex) => {
+                if (
+                    !this.emptyCohortRows.has(
+                        `${gene.entrezGeneId}|${cohort.mode}`
+                    )
+                ) {
+                    return;
+                }
+                const row = this.categoryCoord(geneIndex, cohortIndex);
+                data.push({
+                    x: swap ? row : valueCoord,
+                    y: swap ? valueCoord : row,
+                    text: `${cohort.label} has no samples`,
+                });
+            });
+        });
+        return (
+            <VictoryScatter
+                data={data}
+                dataComponent={<EmptyCohortLabel swap={swap} />}
+            />
+        );
     }
 
     @computed get boxData(): IBoxDatum[] {
@@ -1816,8 +1949,21 @@ export default class MrnaTabContent extends React.Component<
         return this.pointsFor(false);
     }
 
+    // The patient's points, with samples at the same spot (same gene, cohort
+    // and value) merged into one stacked point so none is hidden.
     @computed get patientPoints(): IPoint[] {
-        return this.pointsFor(true);
+        const groups = _.groupBy(
+            this.pointsFor(true).filter(
+                p =>
+                    !this.emptyCohortRows.has(
+                        `${p.entrezGeneId}|${p.cohortMode}`
+                    )
+            ),
+            p => `${p.entrezGeneId}|${p.cohortMode}|${p.x}|${p.y}`
+        );
+        return Object.values(groups).map(group =>
+            group.length > 1 ? { ...group[0], stacked: group } : group[0]
+        );
     }
 
     private pointsFor(highlighted: boolean): IPoint[] {
@@ -1829,7 +1975,10 @@ export default class MrnaTabContent extends React.Component<
                 const scores =
                     this.patientSampleScores[gene.entrezGeneId] &&
                     this.patientSampleScores[gene.entrezGeneId][cohort.mode];
-                this.cohortData(gene.entrezGeneId, cohort.mode).forEach(d => {
+                const data = highlighted
+                    ? this.highlightedExpressionByGene[gene.entrezGeneId] || []
+                    : this.cohortData(gene.entrezGeneId, cohort.mode);
+                data.forEach(d => {
                     const isHighlighted = this.highlightedSampleIds.has(
                         d.sampleId
                     );
@@ -1914,7 +2063,7 @@ export default class MrnaTabContent extends React.Component<
     // stays consistent with the scatter; VictoryBoxPlot's horizontal mode
     // mis-scales its category against the log value axis.
     @computed get boxLines(): JSX.Element[] {
-        const h = 0.2268;
+        const h = BOX_HALF;
         const els: JSX.Element[] = [];
         const swap = this.plotsStore.swapAxes;
         // Each box has a (value, category) coordinate. In the default layout
@@ -2152,7 +2301,7 @@ export default class MrnaTabContent extends React.Component<
 
     // Human-readable name of the reference cohorts, used in the export
     // filename: the study name for "All samples" alone, otherwise the cohort
-    // labels (e.g. "Breast Cancer, All samples").
+    // labels (e.g. "Breast Cancer, All other samples").
     @computed get cohortName(): string {
         const cohorts = this.referenceCohorts;
         if (
@@ -2181,7 +2330,6 @@ export default class MrnaTabContent extends React.Component<
         const tableWidth =
             EXPR_ADD_COL_W +
             EXPR_GENE_COL_W +
-            EXPR_LABELS_COL_W +
             this.expressionTableSampleIds.length * EXPR_SAMPLE_COL_W;
         return Math.max(CONTROLS_COLUMN_MIN_W, tableWidth);
     }
@@ -2471,7 +2619,7 @@ export default class MrnaTabContent extends React.Component<
     }
 
     // Reference-cohort summary bar, styled to match the mRNA profile picker
-    // above it: a label, a multi-select of cohorts ("All samples" / "Same
+    // above it: a label, a multi-select of cohorts ("All other samples" / "Same
     // cancer type" / "Same cancer type detailed" — the latter two only
     // offered when the current patient/sample actually carries that value),
     // an info icon explaining what the cohorts are for, and each plotted
@@ -2493,7 +2641,7 @@ export default class MrnaTabContent extends React.Component<
                 case 'cancer-type-detailed':
                     return `Same cancer type detailed (${label})`;
                 default:
-                    return label;
+                    return 'All other samples';
             }
         };
         const options = plotsStore.availableReferenceCohortModes.map(mode => ({
@@ -2985,6 +3133,7 @@ export default class MrnaTabContent extends React.Component<
 
         if (
             this.plotsStore.mrnaExpressionDataForGenes.isPending ||
+            this.plotsStore.mrnaExpressionAlreadyLogScaled.isPending ||
             this.plotsStore.mrnaTabGenes.isPending
         ) {
             return <LoadingIndicator isLoading={true} size="big" center />;
@@ -3229,10 +3378,13 @@ export default class MrnaTabContent extends React.Component<
                             title={
                                 this.canRenderLog
                                     ? 'Toggle between log and linear value axis'
+                                    : this.valuesAlreadyLogScaled
+                                    ? 'Linear only — values are already log-transformed'
                                     : 'Linear only — data contains non-positive values'
                             }
                         >
                             <input
+                                data-test="mrnaLogScaleCheckbox"
                                 type="checkbox"
                                 checked={this.useLog}
                                 disabled={!this.canRenderLog}
@@ -3335,6 +3487,7 @@ export default class MrnaTabContent extends React.Component<
                         over the violin fill) */}
                         {breakCategoryAxis ? this.geneAxisSegments : null}
                         {this.boxLines}
+                        {this.emptyCohortLabels}
                         {/* scatter cloud on top of the box in scatter mode */}
                         {this.plotsStore.violin ? null : (
                             <VictoryScatter

@@ -21,6 +21,9 @@ export class WsiViewerState {
     /** True once OSD has loaded the first tile; used to release deferred
      *  sidebar content after the initial viewer work settles. */
     @observable tilesReady = false;
+    /** True once any slide of the current hierarchy has drawn its first
+     *  tiles; unlike tilesReady it stays set across slide switches. */
+    @observable firstTilesDrawn = false;
     /** Separate flag that controls spinner visibility; set true on slide select,
      *  set false once the viewer opens AND at least MIN_SPINNER_MS have elapsed,
      *  so viewport setup isn't delayed by the spinner. */
@@ -56,6 +59,7 @@ export class WsiViewerState {
         this.loading = true;
         this.error = null;
         this.hierarchy = null;
+        this.firstTilesDrawn = false;
         this.clearSelection();
         this.coordInputX = '';
         this.coordInputY = '';
@@ -82,6 +86,13 @@ export class WsiViewerState {
         this.tilesReady = false;
         this.spinnerVisible = true;
         this.error = null;
+    }
+
+    /** The selected slide has drawn its first tiles, or failed to load. */
+    @action.bound
+    markTilesReady() {
+        this.tilesReady = true;
+        this.firstTilesDrawn = true;
     }
 
     @action.bound
