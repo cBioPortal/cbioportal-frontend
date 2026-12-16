@@ -1,7 +1,7 @@
 import { StudyViewPageStore } from '../../studyView/StudyViewPageStore';
 import { PatientIdentifier, SampleIdentifier } from 'cbioportal-ts-api-client';
 import _ from 'lodash';
-import Fuse from 'fuse.js';
+import Fuse, { Expression } from 'fuse.js';
 import { StudyViewComparisonGroup } from '../GroupComparisonUtils';
 import { SessionGroupData } from 'shared/api/session-service/sessionServiceModels';
 
@@ -35,19 +35,25 @@ export function filterGroupsByName<T extends { name: string }>(
     }
     // otherwise fall back to fuzzy matching to tolerate typos, best match first.
     // Every word of the filter must match a word of the name. Words with digits
-    // ("3", "TP53") or of three letters or fewer must match exactly, since a
-    // one-character change there names a different group.
+    // ("3", "TP53") or of four letters or fewer (e.g. gene symbols like "KRAS")
+    // must match exactly, since a one-character change there names a different group.
     const filterWords = splitIntoWords(pattern);
     if (filterWords.length === 0) {
         return [];
     }
     const fuse = new Fuse(
-        sortedGroups.map(group => ({
-            group,
-            words: splitIntoWords(group.name.toLowerCase()),
-        })),
+        sortedGroups.map(group => {
+            const words = splitIntoWords(group.name.toLowerCase());
+            return {
+                group,
+                allWords: words,
+                fuzzyWords: words.filter(
+                    word => !/\d/.test(word) && word.length > 4
+                ),
+            };
+        }),
         {
-            keys: ['words'],
+            keys: ['allWords', 'fuzzyWords'],
             threshold: 0.3,
             ignoreLocation: true,
             useExtendedSearch: true,
@@ -55,9 +61,12 @@ export function filterGroupsByName<T extends { name: string }>(
     );
     return fuse
         .search({
-            $and: filterWords.map(word => ({
-                words: /\d/.test(word) || word.length <= 3 ? `=${word}` : word,
-            })),
+            $and: filterWords.map(
+                (word): Expression =>
+                    /\d/.test(word) || word.length <= 4
+                        ? { allWords: `=${word}` }
+                        : { fuzzyWords: word }
+            ),
         })
         .map(result => result.item.group);
 }
