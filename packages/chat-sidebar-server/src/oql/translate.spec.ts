@@ -1,6 +1,6 @@
 import { deserialize, serialize } from 'node:v8';
 import { generateText } from 'ai';
-import { translate } from './translate.js';
+import { analysisRejection, translate } from './translate.js';
 
 // Jest's node environment does not expose Node's structuredClone global.
 if (!globalThis.structuredClone)
@@ -267,12 +267,70 @@ describe('translate with what OQL cannot express', () => {
                 input: { query: { tracks: [gene('TP53')] } },
             }
         );
-        const r = await run('TP53 correlated genes');
+        const r = await run('TP53 in stage IV tumors');
         expect(generate).toHaveBeenCalledTimes(2);
         expect(r.kind).toBe('ok');
         if (r.kind !== 'ok') return;
         expect(r.oql).toBe('TP53');
-        expect(notesOf(r)).toEqual([expect.stringContaining('Co-expression')]);
+    });
+
+    it('rejects a request for an analysis without asking the model', async () => {
+        for (const prompt of [
+            'Differential expression between normal and tumor for ADA',
+            'HIF1A correlated genes',
+            'KYAT1 high vs low overall survival',
+            'VHL methylated',
+            'NRF2 mRNA level vs amplification',
+        ]) {
+            const r = await run(prompt);
+            expect(r).toMatchObject({
+                kind: 'rejected',
+                message: expect.stringContaining(
+                    'only builds queries that select samples'
+                ),
+            });
+        }
+        expect(generate).not.toHaveBeenCalled();
+    });
+
+    it('sends back a rejection that asks the user something, even with no gene symbol', async () => {
+        modelCalls(
+            {
+                toolName: 'reject_request',
+                input: {
+                    message: 'Please specify which alterations to query.',
+                },
+            },
+            {
+                toolName: 'submit_query',
+                input: { query: { tracks: [gene('KRAS')] } },
+            }
+        );
+        const r = await run('the RAS family');
+        expect(generate).toHaveBeenCalledTimes(2);
+        expect(r).toMatchObject({ kind: 'ok', oql: 'KRAS' });
+    });
+
+    it('does not reject alterations named side by side', () => {
+        for (const prompt of [
+            'cxcl13 amplification versus cxcl13 mutations',
+            'EGFR expression > 2 vs EGFR amplification',
+            'KRAS G12C vs G12D',
+        ])
+            expect(analysisRejection(prompt)).toBeUndefined();
+    });
+
+    it('accepts the model rejecting an analysis the server does not catch', async () => {
+        modelCalls({
+            toolName: 'reject_request',
+            input: {
+                message:
+                    'The OQL wizard only builds queries that select samples by their alterations: it cannot plot mRNA against copy number.',
+            },
+        });
+        const r = await run('MIR6855 expression and tumor subtypes');
+        expect(generate).toHaveBeenCalledTimes(1);
+        expect(r).toMatchObject({ kind: 'rejected' });
     });
 
     it('accepts a rejection of a request for wild-type genes', async () => {
@@ -293,7 +351,7 @@ describe('translate with what OQL cannot express', () => {
             { toolName: 'reject_request', input: { message: 'second' } },
             { toolName: 'reject_request', input: { message: 'no genes' } }
         );
-        const named = await run('TP53 correlated genes');
+        const named = await run('TP53 in stage IV tumors');
         expect(named).toMatchObject({ kind: 'rejected', message: 'second' });
         const none = await run('resident macrophages');
         expect(none).toMatchObject({ kind: 'rejected', message: 'no genes' });

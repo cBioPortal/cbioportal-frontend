@@ -219,6 +219,60 @@ function modelNotes(args: any): string[] {
     ].slice(0, 6);
 }
 
+/** The wizard's rejection of a request for something other than a query. */
+export const NOT_A_QUERY =
+    'The OQL wizard only builds queries that select samples by their alterations';
+
+/** Requests for an analysis or a data type OQL does not have, rejected without asking the model. */
+const ANALYSES: {
+    request: RegExp;
+    also?: RegExp;
+    unless?: RegExp;
+    message: string;
+}[] = [
+    { request: /\bcorrelat/i, message: 'it cannot run a correlation analysis' },
+    {
+        request: /\bco-?express/i,
+        message: 'it cannot run a co-expression analysis',
+    },
+    {
+        request: /\bdifferential(?:ly)?[- ]express/i,
+        message: 'it cannot run a differential expression analysis',
+    },
+    {
+        request: /\bsurvival\b|\bprognos/i,
+        message: 'it cannot run a survival analysis',
+    },
+    {
+        request: /\benrich(?:ment|ed)\b/i,
+        message: 'it cannot run an enrichment analysis',
+    },
+    {
+        request: /\bmethylat/i,
+        message: 'OQL has no methylation data',
+    },
+    {
+        request: /\b(?:vs\.?|versus)\s|\bagainst\b/i,
+        unless: /[<>=]|\b(?:high|low|over|under|above|below|up|down)\w*\b/i,
+        also: /\b(?:mRNA|expression|protein)\b/i,
+        message: 'it cannot plot one data type against another',
+    },
+];
+
+/** The rejection for a request that asks for an analysis, if it does. */
+export function analysisRejection(prompt: string): string | undefined {
+    const found = ANALYSES.find(
+        a =>
+            a.request.test(prompt) &&
+            (!a.also || a.also.test(prompt)) &&
+            !a.unless?.test(prompt)
+    );
+    return found && `${NOT_A_QUERY}: ${found.message}.`;
+}
+
+/** A rejection that asks the user to specify or choose something. */
+const ASKS_USER_RE = /\?|\bspecify\b|\bclarif|\bwhich\b|\bwhat (?:alteration|kind|type)/i;
+
 /** Words asking for samples without an alteration. */
 const ABSENCE_RE = /\bwild[- ]?type\b|\bWT\b|\bunaltered\b|\bnot (?:[\w-]+ )?(?:mutated|mutant|altered)\b|\bnon[- ]?(?:[\w-]+ )?mutated\b|\bwithout (?:[\w-]+ )?(?:mutations?|alterations?)\b/i;
 
@@ -259,23 +313,6 @@ const UNEXPRESSIBLE: {
         covered: /median/i,
         note:
             'median: OQL compares z-scores, and z-score 0 is the mean, not the median',
-    },
-    {
-        request: /\bmethylat/i,
-        covered: /methylat/i,
-        note: 'methylation: OQL has no methylation data type',
-    },
-    {
-        request: /\bsurvival\b/i,
-        covered: /surviv/i,
-        note:
-            'survival: the Comparison/Survival tab compares survival between the altered and unaltered samples',
-    },
-    {
-        request: /\bcorrelat|\bco-?express/i,
-        covered: /correlat|co-?express/i,
-        note:
-            'correlation: the Co-expression tab lists genes correlated with each queried gene',
     },
 ];
 
@@ -777,6 +814,16 @@ export async function translate(
     const domainsShown: DomainsShown = new Map();
     let rejectQuestioned = false;
 
+    const analysis = analysisRejection(input.prompt);
+    if (analysis) {
+        trace.push({
+            tool: REJECT_TOOL,
+            input: { message: analysis },
+            ok: true,
+        });
+        return { kind: 'rejected', message: analysis, trace, usage };
+    }
+
     for (let submits = 0; submits < MAX_SUBMITS; submits++) {
         const response = await generateText({
             model: resolved.model,
@@ -798,14 +845,18 @@ export async function translate(
 
         const calls = response.toolCalls as ToolCallPart[];
         const reject = calls.find(c => c.toolName === REJECT_TOOL);
-        const genes =
-            reject &&
+        const rejection = String((reject?.input as any)?.message ?? '');
+        const questionable =
+            !!reject &&
             !rejectQuestioned &&
             submits < MAX_SUBMITS - 1 &&
-            !ABSENCE_RE.test(input.prompt)
-                ? await namedGenes(input.prompt, input.portal)
-                : [];
-        if (reject && genes.length) {
+            !ABSENCE_RE.test(input.prompt) &&
+            !rejection.startsWith(NOT_A_QUERY);
+        const genes = questionable
+            ? await namedGenes(input.prompt, input.portal)
+            : [];
+        const asks = questionable && ASKS_USER_RE.test(rejection);
+        if (reject && (genes.length || asks)) {
             rejectQuestioned = true;
             trace.push({ tool: REJECT_TOOL, input: reject.input, ok: false });
             messages.push(...response.response.messages);
@@ -816,11 +867,15 @@ export async function translate(
                         accepted: false,
                         errors: [
                             {
-                                code: 'NAMES_GENES',
+                                code: genes.length
+                                    ? 'NAMES_GENES'
+                                    : 'ASKS_USER',
                                 path: [],
-                                message: `The request names ${genes.join(
-                                    ', '
-                                )}, so it is not rejected. Call ${toolName} with the closest query over these genes, and list in "unsupported" each part of the request the query cannot express. Do not ask the user anything.`,
+                                message: genes.length
+                                    ? `The request names ${genes.join(
+                                          ', '
+                                      )}, so it is not rejected. Call ${toolName} with the closest query over these genes, and list in "unsupported" each part of the request the query cannot express. Do not ask the user anything.`
+                                    : `A rejection cannot ask the user anything. If the request names a gene, family, complex, protein or pathway, call ${toolName} with the closest query over its genes (the bare genes when no alteration is named). Otherwise call ${REJECT_TOOL} again with one sentence saying what is missing.`,
                             },
                         ],
                     })
