@@ -31,6 +31,7 @@ import { getServerConfig } from 'config/config';
 import { StudyViewPageTabKeyEnum } from '../StudyViewPageTabs';
 import { computed, makeObservable, observable } from 'mobx';
 import {
+    ClinicalAttribute,
     ClinicalData,
     Sample,
     StudyViewFilter,
@@ -45,6 +46,151 @@ class ClinicalDataTabTableComponent extends LazyMobXTable<{
 }> {}
 
 const CLINICAL_DATA_RECORD_LIMIT = 500;
+
+const SLIDE_COUNT_COLUMNS = [
+    {
+        attributeId: 'WSI_SAMPLE_SLIDE_COUNT',
+        displayName: 'WSI Slides per Sample',
+        visible: false,
+    },
+    {
+        attributeId: 'WSI_PATIENT_SLIDE_COUNT',
+        displayName: 'WSI Slides per Patient',
+        visible: true,
+    },
+    {
+        attributeId: 'WSI_SAMPLE_PART_MATCHED_SLIDE_COUNT',
+        displayName: 'WSI Slides per Sample, Part-matched',
+        visible: false,
+    },
+    {
+        attributeId: 'WSI_SAMPLE_BLOCK_MATCHED_SLIDE_COUNT',
+        displayName: 'WSI Slides per Sample, Block-matched',
+        visible: false,
+    },
+    {
+        attributeId: 'WSI_PATIENT_PART_MATCHED_SLIDE_COUNT',
+        displayName: 'WSI Slides per Patient, Part-matched',
+        visible: false,
+    },
+    {
+        attributeId: 'WSI_PATIENT_BLOCK_MATCHED_SLIDE_COUNT',
+        displayName: 'WSI Slides per Patient, Block-matched',
+        visible: false,
+    },
+];
+
+const SLIDE_COUNT_ATTRIBUTE_IDS = new Set<string>(
+    SLIDE_COUNT_COLUMNS.map(column => column.attributeId)
+);
+
+export type SlideCountColumnSpec = {
+    attributeId: string;
+    displayName: string;
+    description: string;
+    visible: boolean;
+};
+
+/** Column names of the table that are not clinical attributes. */
+const ID_COLUMN_NAMES = ['Patient ID', 'Sample ID'];
+
+/**
+ * The WSI slide-count columns for the attributes a study has, in a fixed
+ * order. Names and descriptions come from the study's attribute metadata.
+ * A name that is missing, only repeats the id, or is shared with another
+ * column (another slide count, another attribute or an ID column) falls back
+ * to a built-in one, so every column header names one attribute.
+ */
+export function getSlideCountColumnSpecs(
+    clinicalAttributes: Pick<
+        ClinicalAttribute,
+        'clinicalAttributeId' | 'displayName' | 'description'
+    >[]
+): SlideCountColumnSpec[] {
+    const attributesById = _.keyBy(
+        clinicalAttributes.filter(attribute =>
+            SLIDE_COUNT_ATTRIBUTE_IDS.has(attribute.clinicalAttributeId)
+        ),
+        attribute => attribute.clinicalAttributeId
+    );
+    const ownName = (attributeId: string) =>
+        (attributesById[attributeId]?.displayName || '').trim();
+    const otherNames = new Set<string>(ID_COLUMN_NAMES);
+    clinicalAttributes
+        .filter(
+            attribute =>
+                !SLIDE_COUNT_ATTRIBUTE_IDS.has(attribute.clinicalAttributeId)
+        )
+        .forEach(attribute =>
+            otherNames.add((attribute.displayName || '').trim())
+        );
+    const slideCountNameCounts = _.countBy(
+        Object.keys(attributesById).map(ownName)
+    );
+    return SLIDE_COUNT_COLUMNS.filter(
+        column => attributesById[column.attributeId] !== undefined
+    ).map(column => {
+        const attribute = attributesById[column.attributeId];
+        const name = ownName(column.attributeId);
+        const ownDescription = (attribute.description || '').trim();
+        const displayName =
+            name &&
+            name !== column.attributeId &&
+            slideCountNameCounts[name] === 1 &&
+            !otherNames.has(name)
+                ? name
+                : column.displayName;
+        return {
+            attributeId: column.attributeId,
+            displayName,
+            description:
+                ownDescription && ownDescription !== column.attributeId
+                    ? ownDescription
+                    : '',
+            visible: column.visible,
+        };
+    });
+}
+
+export function isSlideCountChartMeta(chartMeta: ChartMeta): boolean {
+    return (
+        chartMeta.clinicalAttribute !== undefined &&
+        SLIDE_COUNT_ATTRIBUTE_IDS.has(
+            chartMeta.clinicalAttribute.clinicalAttributeId
+        )
+    );
+}
+
+/**
+ * Maps a sorted column's header name to the attribute id the server sorts
+ * by. Slide-count column names are unique (see getSlideCountColumnSpecs), so
+ * they resolve to their own attribute.
+ */
+export function getClinicalDataSortAttributeId(
+    field: string | undefined,
+    slideCountColumns: SlideCountColumnSpec[],
+    clinicalAttributeByDisplayName:
+        | { [displayName: string]: ClinicalAttribute }
+        | undefined
+): string | undefined {
+    if (!field) {
+        return undefined;
+    }
+    // Patient ID and Sample ID are not clinical attributes
+    if (field === 'Patient ID') {
+        return 'patientId';
+    }
+    if (field === 'Sample ID') {
+        return 'sampleId';
+    }
+    const slideCountColumn = slideCountColumns.find(
+        column => column.displayName === field
+    );
+    if (slideCountColumn) {
+        return slideCountColumn.attributeId;
+    }
+    return clinicalAttributeByDisplayName?.[field]?.clinicalAttributeId;
+}
 
 type SortCriteria = {
     field: string | undefined;
@@ -163,23 +309,20 @@ export class ClinicalDataTab extends React.Component<
     };
 
     @computed
+    get slideCountColumns(): SlideCountColumnSpec[] {
+        return getSlideCountColumnSpecs(
+            this.props.store.clinicalAttributes.result || []
+        );
+    }
+
+    @computed
     get clinicalDataSortAttributeId(): string | undefined {
-        switch (this.clinicalDataSortCriteria?.field) {
-            // these first two are special cases where we are not filtering
-            // by an attribute
-            case 'Patient ID':
-                return 'patientId';
-            case 'Sample ID':
-                return 'sampleId';
-            default:
-                return this.clinicalDataSortCriteria?.field
-                    ? this.props.store
-                          .clinicalAttributeDisplayNameToClinicalAttribute
-                          .result![this.clinicalDataSortCriteria.field][
-                          'clinicalAttributeId'
-                      ]
-                    : undefined;
-        }
+        return getClinicalDataSortAttributeId(
+            this.clinicalDataSortCriteria?.field,
+            this.slideCountColumns,
+            this.props.store.clinicalAttributeDisplayNameToClinicalAttribute
+                .result
+        );
     }
 
     @computed
@@ -215,6 +358,7 @@ export class ClinicalDataTab extends React.Component<
     // this problem is that the visible attributes are not yet populated.
 
     readonly columns = remoteData({
+        await: () => [this.props.store.clinicalAttributes],
         invoke: async () => {
             let defaultColumns: Column<{ [id: string]: string }>[] = [
                 {
@@ -263,10 +407,11 @@ export class ClinicalDataTab extends React.Component<
                     ...this.getDefaultColumnConfig('studyId', 'Cancer Study'),
                 });
             }
-            return _.reduce(
-                this.props.store.visibleAttributesForClinicalData.sort(
-                    chartMetaComparator
-                ),
+            const defaultColumnCount = defaultColumns.length;
+            const clinicalColumns = _.reduce(
+                this.props.store.visibleAttributesForClinicalData
+                    .filter(chartMeta => !isSlideCountChartMeta(chartMeta))
+                    .sort(chartMetaComparator),
                 (
                     acc: Column<{ [id: string]: string }>[],
                     chartMeta: ChartMeta,
@@ -296,6 +441,31 @@ export class ClinicalDataTab extends React.Component<
                 },
                 defaultColumns
             );
+
+            const slideCountColumns = this.slideCountColumns.map(column => ({
+                // Column visibility is keyed by id, so each count keeps its own.
+                id: column.attributeId,
+                ...this.getDefaultColumnConfig(
+                    column.attributeId,
+                    column.displayName,
+                    true
+                ),
+                tooltip: getClinicalAttributeOverlay(
+                    column.displayName,
+                    column.description,
+                    column.attributeId
+                ),
+                visible: column.visible,
+            }));
+            clinicalColumns.splice(
+                defaultColumnCount,
+                0,
+                ...slideCountColumns.filter(column => column.visible)
+            );
+            clinicalColumns.push(
+                ...slideCountColumns.filter(column => !column.visible)
+            );
+            return clinicalColumns;
         },
         default: [],
     });
@@ -397,7 +567,9 @@ export class ClinicalDataTab extends React.Component<
                                             DownloadControlOption.SHOW_ALL
                                         }
                                         showCountHeader={false}
-                                        showColumnVisibility={false}
+                                        showColumnVisibility={
+                                            this.slideCountColumns.length > 0
+                                        }
                                         onFilterTextChange={searchTerm =>
                                             (this.clinicalDataTabSearchTerm = searchTerm)
                                         }
