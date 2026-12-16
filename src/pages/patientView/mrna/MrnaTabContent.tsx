@@ -215,9 +215,11 @@ interface IPoint {
 }
 
 const RED = '#e8493a';
-// Half-height of the jitter band around a gene row. Kept below the box
-// half-height (h in boxLines) so the jittered cohort dots stay inside the box.
+// Half-height of the jitter band around a gene row, in category units.
 const BOX_BAND = 0.18;
+// Half-height of a cohort's IQR box, in category units (one unit is about
+// 30px): the box extends about 3px beyond the jittered dots on each side.
+const BOX_HALF = 0.345;
 
 // Colors of a reference cohort's box, cohort dots and violin. With a single
 // cohort everything is drawn in the neutral grays; with several, each cohort
@@ -2143,7 +2145,7 @@ export default class MrnaTabContent extends React.Component<
     // stays consistent with the scatter; VictoryBoxPlot's horizontal mode
     // mis-scales its category against the log value axis.
     @computed get boxLines(): JSX.Element[] {
-        const h = 0.2268;
+        const h = BOX_HALF;
         const els: JSX.Element[] = [];
         const swap = this.plotsStore.swapAxes;
         // Each box has a (value, category) coordinate. In the default layout
