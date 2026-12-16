@@ -314,6 +314,7 @@ async function clickColumnsButton(page: Page) {
         .click();
 }
 
+/** Toggles a column in the Columns menu, which keys slide-count columns by attribute id. */
 async function toggleColumn(page: Page, columnId: string) {
     await page.locator(`[data-id="${columnId}"]`).click();
 }
@@ -449,8 +450,8 @@ test.describe('study clinical data pathology columns', () => {
         );
 
         await clickColumnsButton(page);
-        await toggleColumn(page, 'WSI Slides per Patient, Part-matched');
-        await toggleColumn(page, 'WSI Slides per Patient, Block-matched');
+        await toggleColumn(page, 'WSI_PATIENT_PART_MATCHED_SLIDE_COUNT');
+        await toggleColumn(page, 'WSI_PATIENT_BLOCK_MATCHED_SLIDE_COUNT');
         await clickColumnsButton(page);
 
         await expect(
@@ -609,7 +610,7 @@ test.describe('study clinical data slide-count column detection', () => {
             .toEqual(['2', '7']);
 
         await clickColumnsButton(page);
-        await toggleColumn(page, 'WSI Slides per Sample');
+        await toggleColumn(page, 'WSI_SAMPLE_SLIDE_COUNT');
         await clickColumnsButton(page);
         await expect(
             page.locator('[data-test="WSI Slides per Sample"]')
