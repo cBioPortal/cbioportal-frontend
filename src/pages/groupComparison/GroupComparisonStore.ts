@@ -3,6 +3,7 @@ import {
     defaultGroupOrder,
     finalizeStudiesAttr,
     getOrdinals,
+    getProfiledPatientCounts,
     getStudyIds,
 } from './GroupComparisonUtils';
 import { remoteData, stringListToIndexSet } from 'cbioportal-frontend-commons';
@@ -357,10 +358,13 @@ export default class GroupComparisonStore extends ComparisonStore {
     });
 
     public readonly profiledPatientCounts = remoteData({
-        await: () => [this.groupToProfiledPatients],
+        await: () => [this.activeGroups, this.groupToProfiledPatients],
         invoke: () => {
             return Promise.resolve(
-                _.map(this.groupToProfiledPatients.result!, g => g.length)
+                getProfiledPatientCounts(
+                    this.activeGroups.result!,
+                    this.groupToProfiledPatients.result!
+                )
             );
         },
     });
