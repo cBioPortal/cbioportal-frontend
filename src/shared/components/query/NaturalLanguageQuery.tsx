@@ -185,25 +185,38 @@ export default class NaturalLanguageQuery extends QueryStoreComponent<{}, {}> {
                 </div>
                 {r && r.rejected && (
                     <div
-                        className={styles.naturalLanguageQueryHint}
+                        className={`${styles.naturalLanguageQueryMessage} ${styles.naturalLanguageQueryRejected}`}
                         data-test="nlOqlRejected"
                     >
-                        {r.error}
+                        <i className="fa fa-info-circle" />
+                        <div>{r.error}</div>
                     </div>
                 )}
                 {r && !r.oql && !r.rejected && (
-                    <div className="text-danger" data-test="nlOqlError">
-                        {r.error}
-                        {(r.errors || []).map((e, i) => (
-                            <div key={i}>{e.message}</div>
-                        ))}
+                    <div
+                        className={`${styles.naturalLanguageQueryMessage} ${styles.naturalLanguageQueryError}`}
+                        data-test="nlOqlError"
+                    >
+                        <i className="fa fa-exclamation-circle" />
+                        <div>
+                            {r.error}
+                            {(r.errors || []).map((e, i) => (
+                                <div key={i}>{e.message}</div>
+                            ))}
+                        </div>
                     </div>
                 )}
                 {r && r.warnings && r.warnings.length > 0 && (
-                    <div className="text-warning" data-test="nlOqlWarnings">
-                        {r.warnings.map((w, i) => (
-                            <div key={i}>{w.message}</div>
-                        ))}
+                    <div
+                        className={`${styles.naturalLanguageQueryMessage} ${styles.naturalLanguageQueryWarnings}`}
+                        data-test="nlOqlWarnings"
+                    >
+                        <i className="fa fa-exclamation-triangle" />
+                        <div>
+                            {r.warnings.map((w, i) => (
+                                <div key={i}>{w.message}</div>
+                            ))}
+                        </div>
                     </div>
                 )}
             </div>
