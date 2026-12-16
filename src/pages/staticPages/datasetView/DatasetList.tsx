@@ -40,7 +40,7 @@ interface ICancerStudyCellProps {
 
 interface IReferenceCellProps {
     citation: string;
-    pmid: string;
+    pmid?: string;
 }
 
 class DataTable extends LazyMobXTable<IDataTableRow> {}
@@ -55,15 +55,21 @@ class CancerStudyCell extends React.Component<ICancerStudyCellProps, {}> {
     }
 }
 
-class ReferenceCell extends React.Component<IReferenceCellProps, {}> {
+export class ReferenceCell extends React.Component<IReferenceCellProps, {}> {
     render() {
-        return this.props.citation ? (
+        if (!this.props.citation) {
+            return <></>;
+        }
+        // Without a PubMed id the link would go to /pubmed/undefined, so show
+        // the citation as text, as the study page summary does.
+        if (!this.props.pmid) {
+            return <span>{this.props.citation}</span>;
+        }
+        return (
             <a target="_blank" href={getNCBIlink(`/pubmed/${this.props.pmid}`)}>
                 {' '}
                 {this.props.citation}{' '}
             </a>
-        ) : (
-            <></>
         );
     }
 }
