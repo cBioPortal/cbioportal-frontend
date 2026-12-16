@@ -72,8 +72,9 @@ describe('ComparisonGroupManagerUtils', () => {
         it('falls back to fuzzy matching for typos', () => {
             assert.deepEqual(names('brest'), ['breast cancer study']);
             assert.deepEqual(names('colrectal'), ['Colorectal Cancer']);
-            assert.deepEqual(names('grop 1'), ['Group 1']);
-            assert.deepEqual(names('grup 10'), ['Group 10']);
+            assert.deepEqual(names('groop 1'), ['Group 1']);
+            assert.deepEqual(names('grouo 10'), ['Group 10']);
+            assert.deepEqual(names('kras mutnt'), ['KRAS mutant']);
         });
         it('does not fuzzy match a group with a different number', () => {
             assert.deepEqual(names('Group 3'), []);
@@ -81,6 +82,19 @@ describe('ComparisonGroupManagerUtils', () => {
         });
         it('does not fuzzy match a group with a different short word', () => {
             assert.deepEqual(names('Group C'), []);
+            const geneGroups = [
+                { name: 'NRAS mutant' },
+                { name: 'BRAF mutant' },
+                { name: 'CRAF mutant' },
+                { name: 'PTEN loss' },
+                { name: 'SCLC group' },
+            ];
+            const geneNames = (filter: string) =>
+                filterGroupsByName(geneGroups, filter).map(group => group.name);
+            assert.deepEqual(geneNames('kras'), []);
+            assert.deepEqual(geneNames('kras mutant'), []);
+            assert.deepEqual(geneNames('araf'), []);
+            assert.deepEqual(geneNames('nsclc'), []);
         });
         it('requires every word of the filter to match', () => {
             assert.deepEqual(names('lung nsclc'), ['Lung (NSCLC) group']);
