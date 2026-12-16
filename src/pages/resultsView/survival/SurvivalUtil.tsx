@@ -452,11 +452,11 @@ export function getDownloadContent(
 export function convertScatterDataToDownloadData(patientData: any[]): any[] {
     const downloadData: any[] = [];
 
-    patientData.map((datum, index) => {
+    patientData.map(datum => {
         downloadData.push({
             'Case ID': datum.patientId,
             'Study ID': datum.studyId,
-            'Number at Risk': patientData.length - index,
+            'Number at Risk': datum.atRisk,
             Status: datum.status ? 'deceased' : 'censored',
             'Survival Rate': datum.y / 100,
             'Time (months)': datum.x,
@@ -754,4 +754,17 @@ export function calculateLabelWidth(
     const labelWidth = tempElement.offsetWidth;
     document.body.removeChild(tempElement);
     return labelWidth;
+}
+
+/**
+ * Parses the landmark input of the survival chart: numbers separated by
+ * commas and/or whitespace. Empty entries and entries that are not numbers
+ * are skipped.
+ */
+export function parseLandmarkValues(text: string): number[] {
+    return text
+        .split(/[\s,]+/)
+        .filter(value => value !== '')
+        .map(Number)
+        .filter(value => !isNaN(value));
 }
