@@ -3,6 +3,7 @@ import {
     MutationDetail,
     Sample,
     StructuralVariantDetail,
+    WsiGenomicLocation,
     WsiSampleClinicalDatum,
 } from './wsiViewerTypes';
 import { formatMutationType } from './wsiMolecularUtils';
@@ -29,6 +30,35 @@ export type MutationApiRecord = {
     referenceAllele?: string | null;
     variantAllele?: string | null;
 };
+
+/** The mutation's genomic location, when the API reported all of it. */
+export function mutationGenomicLocation(
+    mutation: MutationApiRecord
+): WsiGenomicLocation | undefined {
+    const {
+        chr,
+        startPosition,
+        endPosition,
+        referenceAllele,
+        variantAllele,
+    } = mutation;
+    if (
+        !chr ||
+        !startPosition ||
+        !endPosition ||
+        !referenceAllele ||
+        !variantAllele
+    ) {
+        return undefined;
+    }
+    return {
+        chromosome: chr.replace(/^chr/i, ''),
+        start: startPosition,
+        end: endPosition,
+        referenceAllele,
+        variantAllele,
+    };
+}
 
 /**
  * The genomic variant a mutation record calls, and whether the call is
@@ -230,6 +260,7 @@ export function buildMutationsBySample(
                 keyword: mutation.keyword || undefined,
                 proteinStart: mutation.proteinPosStart,
                 proteinEnd: mutation.proteinPosEnd,
+                genomicLocation: mutationGenomicLocation(mutation),
                 germline: germline || undefined,
             });
         }

@@ -57,17 +57,21 @@ export type WsiMolecularProfileRecord = {
     molecularProfileId: string;
     molecularAlterationType?: string;
     datatype?: string;
+    /** Set in the DETAILED projection. */
+    study?: { referenceGenome?: string };
 };
 
 /**
  * The study's profiles the viewer reads, each null when the study has none:
  * its mutation profile, its discrete copy-number profile and its structural
- * variant profile.
+ * variant profile; and the study's reference genome (e.g. `hg19`), null when
+ * it has no profiles.
  */
 export type WsiStudyMolecularProfiles = {
     mutation: string | null;
     discreteCna: string | null;
     structuralVariant: string | null;
+    referenceGenome: string | null;
 };
 
 /** A sample's mutations; `profileId` is null when the study has none. */
@@ -269,12 +273,15 @@ export function selectStudyMolecularProfiles(
         structuralVariant: find(
             profile => profile.molecularAlterationType === 'STRUCTURAL_VARIANT'
         ),
+        referenceGenome:
+            profiles.find(profile => profile.study?.referenceGenome)?.study!
+                .referenceGenome ?? null,
     };
 }
 
 /**
- * The study's molecular profiles, requested once per study and cached. Rejects
- * when the request fails.
+ * The study's molecular profiles and reference genome, requested once per
+ * study and cached. Rejects when the request fails.
  */
 export function fetchStudyMolecularProfiles(
     studyId: string
@@ -286,7 +293,7 @@ export function fetchStudyMolecularProfiles(
                     `api/studies/${encodeURIComponent(
                         studyId
                     )}/molecular-profiles`
-                ) + '?projection=SUMMARY'
+                ) + '?projection=DETAILED'
             )
         )
     );

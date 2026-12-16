@@ -21,6 +21,8 @@ import {
     MutationDetail,
     WsiMutationDataStatus,
     WsiClinicalRow,
+    WsiHotspotFlags,
+    WsiHotspotQuery,
     WsiSampleClinicalDatum,
     WsiStainFilter,
 } from './wsiViewerTypes';
@@ -68,6 +70,7 @@ import {
     clearWsiCbioportalRequestCaches,
     copyNumberCountKey,
     fetchClinicalDataRecords,
+    fetchStudyMolecularProfiles,
     fetchCnaData,
     fetchCopyNumberCounts,
     fetchMutationData,
@@ -77,11 +80,38 @@ import {
     WsiMutationData,
 } from './wsiCbioportalDataUtils';
 import {
+    applyCivicCnaAnnotations,
+    applyCivicMutationAnnotations,
     applyClinicalDataRecords,
+    applyHotspotAnnotations,
     applyCnaData,
     applyMutationData,
+    applyOncoKbCnaAnnotations,
+    applyOncoKbMutationAnnotations,
+    applyOncoKbStructuralVariantAnnotations,
     applyStructuralVariantData,
+    hotspotKey,
+    sampleTumorType,
 } from './wsiHierarchyUpdateUtils';
+import {
+    clearWsiMolecularAnnotationRequestCaches,
+    fetchCivicCnaAnnotations,
+    fetchCivicMutationAnnotations,
+    fetchOncoKbCnaAnnotations,
+    fetchOncoKbMutationAnnotations,
+    fetchOncoKbStructuralVariantAnnotations,
+} from './wsiMolecularAnnotationDataUtils';
+import {
+    OncoKbReferenceGenome,
+    oncoKbReferenceGenome,
+    WithTumorType,
+} from './wsiMolecularAnnotationFetchUtils';
+import {
+    fetchWsiHotspots,
+    isWsiCivicEnabled,
+    isWsiHotspotEnabled,
+    isWsiOncoKbEnabled,
+} from './wsiMolecularServices';
 import {
     WSI_FONT_FAMILY,
     WSI_SIDEBAR_MAX_WIDTH,
@@ -602,6 +632,7 @@ export default class WSIViewer extends React.Component<WsiViewerProps, {}> {
         if (authScopeChanged) {
             clearPatientHierarchyCache();
             clearWsiCbioportalRequestCaches();
+            clearWsiMolecularAnnotationRequestCaches();
             clearWsiSlideSources();
             clearWsiThumbnailFetchCache();
         }
@@ -1159,19 +1190,44 @@ export default class WSIViewer extends React.Component<WsiViewerProps, {}> {
         ]);
         if (!shouldContinueForHierarchy()) return;
 
-        // The study counts only add to the tables' tooltips: they load last.
-        await Promise.all([
-            mutationProfileId &&
+        // The flags are read now, so a configuration change after startup
+        // holds for the next patient.
+        const lastStage: Array<Promise<void>> = [];
+        if (mutationProfileId) {
+            lastStage.push(
                 this.fetchAndMergeVariantCounts(
                     mutationProfileId,
                     shouldContinueForHierarchy
-                ),
-            cnaProfileId &&
+                )
+            );
+        }
+        if (cnaProfileId) {
+            lastStage.push(
                 this.fetchAndMergeCopyNumberCounts(
                     cnaProfileId,
                     shouldContinueForHierarchy
-                ),
-        ]);
+                )
+            );
+        }
+        if (isWsiOncoKbEnabled()) {
+            lastStage.push(
+                this.fetchAndMergeOncoKbAnnotations(
+                    studyId,
+                    shouldContinueForHierarchy
+                )
+            );
+        }
+        if (isWsiCivicEnabled()) {
+            lastStage.push(
+                this.fetchAndMergeCivicAnnotations(shouldContinueForHierarchy)
+            );
+        }
+        if (isWsiHotspotEnabled()) {
+            lastStage.push(
+                this.fetchAndMergeHotspots(studyId, shouldContinueForHierarchy)
+            );
+        }
+        await Promise.all(lastStage);
     }
 
     /** Merges the host's sample clinical data into the hierarchy's samples. */
@@ -1318,6 +1374,162 @@ export default class WSIViewer extends React.Component<WsiViewerProps, {}> {
         this.applyHierarchyMutationAndRefresh(samples => {
             applyStructuralVariantData(samples, bySample);
         }, shouldContinue);
+    }
+
+    /** The hierarchy samples' entries, each with its sample's tumor type. */
+    private collectSampleEntries<T>(
+        getEntries: (sample: Sample) => T[] | undefined
+    ): Array<WithTumorType<T>> {
+        const result: Array<WithTumorType<T>> = [];
+        for (const sample of this.viewerState.hierarchy?.samples ?? []) {
+            const tumorType = sampleTumorType(sample);
+            for (const entry of getEntries(sample) ?? []) {
+                result.push({ entry, tumorType });
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Merges OncoKB annotations of the samples' mutations, copy-number
+     * alterations and structural variants, annotated for each sample's
+     * OncoTree code and the study's reference genome. Requests go through
+     * the host's OncoKB client. Each row's `oncoKbStatus` becomes complete,
+     * or error when its request (or the reference genome) failed, so the
+     * tables tell a pending or failed lookup from a missing annotation.
+     */
+    private async fetchAndMergeOncoKbAnnotations(
+        studyId: string,
+        shouldContinue: () => boolean
+    ): Promise<void> {
+        const merge = (apply: (samples: Sample[]) => void) => {
+            if (!shouldContinue()) return;
+            this.applyHierarchyMutationAndRefresh(apply, shouldContinue);
+        };
+        let referenceGenome: OncoKbReferenceGenome;
+        try {
+            referenceGenome = oncoKbReferenceGenome(
+                (await fetchStudyMolecularProfiles(studyId)).referenceGenome
+            );
+        } catch (error) {
+            console.debug('[WSI] study reference genome unavailable', error);
+            merge(samples => {
+                applyOncoKbMutationAnnotations(samples, null);
+                applyOncoKbCnaAnnotations(samples, null);
+                applyOncoKbStructuralVariantAnnotations(samples, null);
+            });
+            return;
+        }
+        if (!shouldContinue()) return;
+
+        await Promise.all([
+            fetchOncoKbMutationAnnotations(
+                this.collectSampleEntries(sample => sample.mutations),
+                referenceGenome
+            ).then(annotations =>
+                merge(samples =>
+                    applyOncoKbMutationAnnotations(samples, annotations)
+                )
+            ),
+            fetchOncoKbCnaAnnotations(
+                this.collectSampleEntries(sample => sample.cna_alterations),
+                referenceGenome
+            ).then(annotations =>
+                merge(samples =>
+                    applyOncoKbCnaAnnotations(samples, annotations)
+                )
+            ),
+            fetchOncoKbStructuralVariantAnnotations(
+                this.collectSampleEntries(sample => sample.structural_variants),
+                referenceGenome
+            ).then(annotations =>
+                merge(samples =>
+                    applyOncoKbStructuralVariantAnnotations(
+                        samples,
+                        annotations
+                    )
+                )
+            ),
+        ]);
+    }
+
+    /**
+     * Flags the samples' recurrent and 3D Cancer Hotspots, looked up by the
+     * host as for the patient view's mutation table. A failed lookup leaves
+     * the mutations unflagged.
+     */
+    private async fetchAndMergeHotspots(
+        studyId: string,
+        shouldContinue: () => boolean
+    ): Promise<void> {
+        const queries = new Map<string, WsiHotspotQuery>();
+        for (const sample of this.viewerState.hierarchy?.samples ?? []) {
+            for (const mutation of sample.mutations ?? []) {
+                if (!mutation.genomicLocation) continue;
+                queries.set(
+                    hotspotKey(mutation.genomicLocation, mutation.consequence),
+                    {
+                        gene: mutation.gene,
+                        mutationType: mutation.consequence,
+                        genomicLocation: mutation.genomicLocation,
+                    }
+                );
+            }
+        }
+        if (queries.size === 0) return;
+
+        let flags: WsiHotspotFlags[];
+        try {
+            const { referenceGenome } = await fetchStudyMolecularProfiles(
+                studyId
+            );
+            flags = await fetchWsiHotspots(
+                Array.from(queries.values()),
+                referenceGenome
+            );
+        } catch (error) {
+            console.debug('[WSI] hotspot lookup failed', error);
+            return;
+        }
+        if (!shouldContinue()) return;
+        const keys = Array.from(queries.keys());
+        const flagsByKey = new Map(
+            keys.map((key, i) => [key, flags[i]] as [string, WsiHotspotFlags])
+        );
+        this.applyHierarchyMutationAndRefresh(samples => {
+            applyHotspotAnnotations(samples, flagsByKey);
+        }, shouldContinue);
+    }
+
+    /**
+     * Merges the CIViC entries of the samples' mutations and of their
+     * amplifications and deep deletions.
+     */
+    private async fetchAndMergeCivicAnnotations(
+        shouldContinue: () => boolean
+    ): Promise<void> {
+        await Promise.all([
+            fetchCivicMutationAnnotations(
+                this.collectSampleEntries(sample => sample.mutations).map(
+                    ({ entry }) => entry
+                )
+            ).then(annotations => {
+                if (!annotations?.length || !shouldContinue()) return;
+                this.applyHierarchyMutationAndRefresh(samples => {
+                    applyCivicMutationAnnotations(samples, annotations);
+                }, shouldContinue);
+            }),
+            fetchCivicCnaAnnotations(
+                this.collectSampleEntries(sample => sample.cna_alterations).map(
+                    ({ entry }) => entry
+                )
+            ).then(annotations => {
+                if (!annotations?.length || !shouldContinue()) return;
+                this.applyHierarchyMutationAndRefresh(samples => {
+                    applyCivicCnaAnnotations(samples, annotations);
+                }, shouldContinue);
+            }),
+        ]);
     }
 
     /**

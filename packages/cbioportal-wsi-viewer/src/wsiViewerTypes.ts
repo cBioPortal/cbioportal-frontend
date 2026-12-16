@@ -1,3 +1,5 @@
+import { ICivicEntry } from 'cbioportal-utils';
+
 export interface Slide {
     /** Opaque 12-hex de-identified slide key (never the source image id). */
     slide_key: string;
@@ -71,6 +73,35 @@ export interface Part {
     blocks: Block[];
 }
 
+/** A mutation's position, as the portal's mutation API reports it. */
+export interface WsiGenomicLocation {
+    /** Without a `chr` prefix. */
+    chromosome: string;
+    start: number;
+    end: number;
+    referenceAllele: string;
+    variantAllele: string;
+}
+
+/** An annotation request's state, as the patient view tracks it. */
+export type WsiAnnotationStatus = 'pending' | 'complete' | 'error';
+
+/** A mutation to look up in Cancer Hotspots. */
+export interface WsiHotspotQuery {
+    gene: string;
+    /** The portal's mutation type, e.g. `Splice_Site`. */
+    mutationType?: string;
+    genomicLocation: WsiGenomicLocation;
+}
+
+/** A mutation's Cancer Hotspots flags. */
+export interface WsiHotspotFlags {
+    recurrent: boolean;
+    threeD: boolean;
+    /** A recurrent hotspot new in Cancer Hotspots v3. */
+    v3: boolean;
+}
+
 export interface MutationDetail {
     /** Gene and protein change, e.g. "KRAS G12D". */
     token: string;
@@ -97,6 +128,26 @@ export interface MutationDetail {
     cohortAlteredCount?: number;
     /** Samples of the study's mutation profile. */
     cohortProfiledCount?: number;
+    /** OncoKB oncogenicity, e.g. "Oncogenic" or "Likely Neutral". */
+    oncogenic?: string;
+    /** Whether the OncoKB request for it is pending (unset), done or failed. */
+    oncoKbStatus?: WsiAnnotationStatus;
+    /** OncoKB mutation effect, e.g. "Gain-of-function". */
+    mutationEffect?: string;
+    /** OncoKB's hotspot flag. */
+    hotspot?: boolean;
+    /** Position in the genome, for the Cancer Hotspots lookup. */
+    genomicLocation?: WsiGenomicLocation;
+    /** Cancer Hotspots: a recurrent (single residue, indel or splice) hotspot. */
+    recurrentHotspot?: boolean;
+    /** Cancer Hotspots: a 3D clustered hotspot. */
+    hotspot3d?: boolean;
+    /** Cancer Hotspots: a recurrent hotspot new in v3. */
+    hotspotV3?: boolean;
+    geneSummary?: string;
+    variantSummary?: string;
+    /** The CIViC gene and variant entry; null when CIViC has none. */
+    civicEntry?: ICivicEntry | null;
 }
 
 /** Single discrete copy-number alteration event from the study's CNA profile. */
@@ -109,6 +160,16 @@ export interface CNADetail {
     cohortAlteredCount?: number;
     /** Samples of the study's CNA profile. */
     cohortProfiledCount?: number;
+    /** OncoKB annotation, as on MutationDetail. */
+    oncogenic?: string;
+    oncoKbStatus?: WsiAnnotationStatus;
+    mutationEffect?: string;
+    geneSummary?: string;
+    variantSummary?: string;
+    /** The CIViC gene entry with its variants for this alteration. */
+    civicEntry?: ICivicEntry | null;
+    /** CIViC has a variant for this alteration, not only the gene. */
+    hasCivicVariants?: boolean;
 }
 
 export interface StructuralVariantDetail {
@@ -139,6 +200,12 @@ export interface StructuralVariantDetail {
     site2Chromosome?: string;
     site2Position?: number;
     ncbiBuild?: string;
+    /** OncoKB annotation, as on MutationDetail. */
+    oncogenic?: string;
+    oncoKbStatus?: WsiAnnotationStatus;
+    mutationEffect?: string;
+    geneSummary?: string;
+    variantSummary?: string;
 }
 
 export interface Sample {

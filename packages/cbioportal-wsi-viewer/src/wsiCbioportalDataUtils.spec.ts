@@ -111,6 +111,7 @@ describe('selectStudyMolecularProfiles', () => {
             mutation: 'study_mutations',
             discreteCna: null,
             structuralVariant: null,
+            referenceGenome: null,
         });
     });
 
@@ -138,12 +139,22 @@ describe('selectStudyMolecularProfiles', () => {
             mutation: null,
             discreteCna: null,
             structuralVariant: null,
+            referenceGenome: null,
         });
         expect(selectStudyMolecularProfiles([])).toEqual({
             mutation: null,
             discreteCna: null,
             structuralVariant: null,
+            referenceGenome: null,
         });
+    });
+
+    it("reads the study's reference genome", () => {
+        expect(
+            selectStudyMolecularProfiles([
+                { ...MUTATION_PROFILE, study: { referenceGenome: 'hg38' } },
+            ]).referenceGenome
+        ).toBe('hg38');
     });
 });
 
@@ -160,7 +171,7 @@ describe('fetchStudyMolecularProfiles', () => {
         await fetchStudyMolecularProfiles('study');
 
         expect(fetch.urls()).toEqual([
-            '/api/studies/study/molecular-profiles?projection=SUMMARY',
+            '/api/studies/study/molecular-profiles?projection=DETAILED',
         ]);
     });
 
@@ -370,7 +381,7 @@ describe('fetchCnaData', () => {
 
         await expect(fetchCnaData('study', samples)).resolves.toBeNull();
         expect(fetch.urls()).toEqual([
-            '/api/studies/study/molecular-profiles?projection=SUMMARY',
+            '/api/studies/study/molecular-profiles?projection=DETAILED',
         ]);
     });
 

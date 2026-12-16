@@ -3,6 +3,13 @@ import {
     getCanonicalMutationType,
 } from 'cbioportal-frontend-commons';
 
+/** OncoKB page of a gene, or of one of its variants. */
+export function buildOncoKbUrl(gene: string, variant?: string): string {
+    return `https://www.oncokb.org/gene/${encodeURIComponent(gene)}${
+        variant ? '/' + encodeURIComponent(variant) : ''
+    }`;
+}
+
 const CANONICAL_MUTATION_TYPE_LABELS: Partial<Record<
     CanonicalMutationType,
     string

@@ -15,6 +15,7 @@ const MOLECULAR_PROFILES = [
         molecularProfileId: `${STUDY_ID}_log2CNA`,
         molecularAlterationType: 'COPY_NUMBER_ALTERATION',
         datatype: 'LOG2-VALUE',
+        study: { studyId: STUDY_ID, referenceGenome: 'hg19' },
     },
     {
         molecularProfileId: `${STUDY_ID}_mutations`,
@@ -44,13 +45,15 @@ function json(body: unknown) {
 /** The portal molecular requests the viewer makes, with the study mocks. */
 async function installMolecularMocks(
     page: Page,
-    profiles: typeof MOLECULAR_PROFILES
+    profiles: Array<Record<string, unknown>>,
+    options: { annotations?: boolean } = {}
 ) {
     const accessRequests: string[] = [];
     const enrichmentRequests = await installFoundationMocks(page, {
         accessRequests,
     });
     const portalRequests: string[] = [];
+    const annotationRequests: Array<{ url: string; postData?: string }> = [];
     const copyNumberCountQueries: unknown[] = [];
     page.on('request', request => {
         const url = request.url();
@@ -64,8 +67,70 @@ async function installMolecularMocks(
         }
         if (/\/proxy\/|oncokb|civicdb|civic/i.test(url)) {
             enrichmentRequests.push(url);
+            annotationRequests.push({
+                url,
+                postData: request.postData() || undefined,
+            });
         }
     });
+
+    // The portal enables OncoKB by default; these tests set both services.
+    await page.route('**/config_service', route =>
+        route.fulfill(
+            json({
+                app_name: 'wsi-molecular-smoke',
+                authenticationMethod: 'none',
+                wsi_tile_server_url: '/wsi',
+                show_oncokb: !!options.annotations,
+                show_civic: !!options.annotations,
+            })
+        )
+    );
+    if (options.annotations) {
+        // Every OncoKB request through the portal proxy gets this answer.
+        await page.route('**/proxy/**', route =>
+            route.fulfill(
+                json([
+                    {
+                        query: { id: '3845_G12D_Missense_Mutation_LUAD' },
+                        oncogenic: 'Oncogenic',
+                        geneSummary: 'KRAS summary',
+                    },
+                ])
+            )
+        );
+        await page.route('**civicdb.org/api/graphql', route =>
+            route.fulfill(
+                json({
+                    data: {
+                        genes: {
+                            pageInfo: {
+                                endCursor: null,
+                                hasNextPage: false,
+                                startCursor: null,
+                                hasPreviousPage: false,
+                            },
+                            nodes: [],
+                        },
+                    },
+                })
+            )
+        );
+    }
+    // The sample's OncoTree code, OncoKB's tumor type.
+    await page.route('**/api/clinical-data/fetch**', route =>
+        route.fulfill(
+            json([
+                {
+                    clinicalAttributeId: 'ONCOTREE_CODE',
+                    value: 'LUAD',
+                    patientId: PATIENT_ID,
+                    sampleId: SAMPLE_ID,
+                    studyId: STUDY_ID,
+                },
+            ])
+        )
+    );
 
     await page.route(`**/api/studies/${STUDY_ID}/molecular-profiles**`, route =>
         route.fulfill(json(profiles))
@@ -145,6 +210,7 @@ async function installMolecularMocks(
     );
     return {
         accessRequests,
+        annotationRequests,
         enrichmentRequests,
         portalRequests,
         copyNumberCountQueries,
@@ -222,7 +288,15 @@ if (process.env.PW_SUITE === 'wsi') {
             ).toEqual([]);
             // The viewer reads the sample attributes from the page's clinical data.
             expect(requested('/clinical-data/fetch')).toHaveLength(1);
+            // OncoKB and CIViC are off: no request, no link, no icon.
             expect(enrichmentRequests).toEqual([]);
+            await expect(
+                molecular.locator('a[href*="oncokb.org"]')
+            ).toHaveCount(0);
+            await expect(
+                molecular.locator('[data-test="oncogenic-icon-image"]')
+            ).toHaveCount(0);
+            await expect(molecular).not.toContainText('Annot');
             // Tiles are served from the resource row: no slide access request.
             expect(accessRequests).toEqual([]);
             expect(errors).toEqual([]);
@@ -252,6 +326,56 @@ if (process.env.PW_SUITE === 'wsi') {
                     url.includes('/molecular-profiles?')
                 )
             ).toHaveLength(1);
+            expect(errors).toEqual([]);
+        });
+
+        test('annotates through the portal OncoKB proxy for the sample tumor type', async ({
+            page,
+        }) => {
+            const { annotationRequests } = await installMolecularMocks(
+                page,
+                MOLECULAR_PROFILES,
+                { annotations: true }
+            );
+            const errors: string[] = [];
+            page.on('pageerror', error => errors.push(error.message));
+
+            await openViewer(page);
+
+            const molecular = page.getByTestId('wsi-sidebar-section-molecular');
+            const link = molecular.getByRole('link', {
+                name: 'OncoKB: Oncogenic for KRAS G12D (opens in a new tab)',
+            });
+            await expect(link).toHaveAttribute(
+                'href',
+                'https://www.oncokb.org/gene/KRAS/G12D',
+                { timeout: 30000 }
+            );
+
+            // The portal proxy carries the OncoKB path and body base64-encoded.
+            const decode = (value: string) =>
+                Buffer.from(value, 'base64').toString('utf8');
+            const mutationRequest = annotationRequests.find(
+                request =>
+                    request.url.includes('/proxy/') &&
+                    decode(request.url.split('/').pop() || '').includes(
+                        '/annotate/mutations/byProteinChange'
+                    )
+            );
+            expect(mutationRequest?.postData).toBeTruthy();
+            expect(JSON.parse(decode(mutationRequest!.postData!))).toEqual([
+                expect.objectContaining({
+                    id: '3845_G12D_Missense_Mutation_LUAD',
+                    alteration: 'G12D',
+                    tumorType: 'LUAD',
+                    referenceGenome: 'GRCh37',
+                }),
+            ]);
+            expect(
+                annotationRequests.some(request =>
+                    request.url.includes('civicdb.org')
+                )
+            ).toBe(true);
             expect(errors).toEqual([]);
         });
     });

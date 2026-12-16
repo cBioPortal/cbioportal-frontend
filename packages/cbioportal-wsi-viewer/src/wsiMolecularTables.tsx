@@ -4,11 +4,25 @@ import {
     CNA_COLOR_GAIN,
     CNA_COLOR_HETLOSS,
     CNA_COLOR_HOMDEL,
-    DefaultTooltip,
     STRUCTURAL_VARIANT_COLOR,
 } from 'cbioportal-frontend-commons';
-import { DEFAULT_PROTEIN_IMPACT_TYPE_COLORS } from 'react-mutation-mapper';
-import { getSimplifiedMutationType } from './wsiMolecularServices';
+import {
+    Civic,
+    DEFAULT_PROTEIN_IMPACT_TYPE_COLORS,
+    HotspotAnnotation,
+} from 'react-mutation-mapper';
+import {
+    getSimplifiedMutationType,
+    isWsiCivicEnabled,
+    isWsiHotspotEnabled,
+    isWsiOncoKbEnabled,
+} from './wsiMolecularServices';
+import {
+    AnnotationIconSlot,
+    OncoKbAnnotationLink,
+    OncoKbCard,
+    ScrollClosingTooltip,
+} from './wsiMolecularAnnotationUtils';
 import {
     CNADetail,
     MutationDetail,
@@ -16,7 +30,7 @@ import {
     StructuralVariantDetail,
     WsiMutationDataStatus,
 } from './wsiViewerTypes';
-import { cnaLabel } from './wsiMolecularUtils';
+import { buildOncoKbUrl, cnaLabel } from './wsiMolecularUtils';
 import { WSI_THEME } from './wsiTheme';
 
 const ellipsisStyle: React.CSSProperties = {
@@ -94,9 +108,7 @@ function DetailTip({
         return <>{children}</>;
     }
     return (
-        <DefaultTooltip
-            trigger={['hover', 'focus']}
-            placement="left"
+        <ScrollClosingTooltip
             overlay={
                 <div style={{ fontSize: 11.5, lineHeight: 1.45 }}>
                     {details.map(detail => (
@@ -111,7 +123,7 @@ function DetailTip({
                     {`: ${details.join('; ')}`}
                 </span>
             </span>
-        </DefaultTooltip>
+        </ScrollClosingTooltip>
     );
 }
 
@@ -214,6 +226,122 @@ function structuralVariantDetails(sv: StructuralVariantDetail): string[] {
     return details;
 }
 
+const annotCellStyle: React.CSSProperties = {
+    ...compactTdBase,
+    paddingRight: 2,
+    whiteSpace: 'nowrap',
+};
+
+/**
+ * A recurrent or 3D hotspot in Cancer Hotspots, the only source the patient
+ * view's hotspot icon reads (not OncoKB's hotspot flag or the driver
+ * annotation).
+ */
+function isHotspot(mutation: MutationDetail): boolean {
+    return mutation.recurrentHotspot === true || mutation.hotspot3d === true;
+}
+
+function oncoKbSortScore(mutation: MutationDetail): number {
+    const oncogenic = (mutation.oncogenic || '').trim().toLowerCase();
+    if (oncogenic === 'oncogenic') return 5;
+    if (oncogenic === 'likely oncogenic' || oncogenic === 'resistance') {
+        return 4;
+    }
+    if (oncogenic === 'predicted oncogenic') return 3;
+    if (mutation.mutationEffect && mutation.mutationEffect !== 'Unknown') {
+        return 2;
+    }
+    return oncogenic || mutation.mutationEffect ? 1 : 0;
+}
+
+/**
+ * Oncogenic first, then by CIViC entry, hotspot (when hotspots are shown) and
+ * VAF.
+ */
+function compareAnnotatedMutations(
+    a: MutationDetail,
+    b: MutationDetail,
+    showHotspots: boolean
+): number {
+    const score = (mutation: MutationDetail) => [
+        oncoKbSortScore(mutation),
+        mutation.civicEntry ? 1 : 0,
+        showHotspots && isHotspot(mutation) ? 1 : 0,
+        mutation.vaf ?? -1,
+    ];
+    const aScore = score(a);
+    const bScore = score(b);
+    for (let index = 0; index < aScore.length; index += 1) {
+        if (aScore[index] !== bScore[index]) {
+            return bScore[index] - aScore[index];
+        }
+    }
+    return a.token.localeCompare(b.token);
+}
+
+function MutationAnnotations({
+    mutation,
+    showOncoKb,
+    showCivic,
+    showHotspots,
+}: {
+    mutation: MutationDetail;
+    showOncoKb: boolean;
+    showCivic: boolean;
+    showHotspots: boolean;
+}) {
+    const variant = mutation.proteinChange || undefined;
+    const href = buildOncoKbUrl(mutation.gene, variant);
+    const label = `${mutation.gene}${variant ? ` ${variant}` : ''}`;
+    return (
+        <>
+            {showOncoKb && (
+                <AnnotationIconSlot>
+                    <OncoKbAnnotationLink
+                        label={label}
+                        annotation={mutation}
+                        href={href}
+                        card={
+                            <OncoKbCard
+                                title={label}
+                                annotation={mutation}
+                                href={href}
+                            />
+                        }
+                    />
+                </AnnotationIconSlot>
+            )}
+            {showCivic && (
+                <AnnotationIconSlot>
+                    {mutation.civicEntry && (
+                        <Civic
+                            civicEntry={mutation.civicEntry}
+                            civicStatus="complete"
+                            hasCivicVariants={
+                                Object.keys(mutation.civicEntry.variants)
+                                    .length > 0
+                            }
+                        />
+                    )}
+                </AnnotationIconSlot>
+            )}
+            {showHotspots && isHotspot(mutation) && (
+                <span
+                    data-testid="wsi-hotspot-annotation"
+                    style={{ display: 'inline-block', verticalAlign: 'middle' }}
+                >
+                    <HotspotAnnotation
+                        status="complete"
+                        isHotspot={mutation.recurrentHotspot === true}
+                        is3dHotspot={mutation.hotspot3d === true}
+                        isHotspotV3={mutation.hotspotV3 === true}
+                    />
+                </span>
+            )}
+        </>
+    );
+}
+
 function MutationStatusMessage({
     testId,
     children,
@@ -282,7 +410,6 @@ export function MutationTable({
     mutationDataStatus?: WsiMutationDataStatus;
 }): React.ReactElement | null {
     const [showAll, setShowAll] = React.useState(false);
-    const mutations = sample.mutations;
     const cnaByGene = React.useMemo(() => {
         const byGene = new Map<string, CNADetail>();
         for (const cna of sample.cna_alterations ?? []) {
@@ -290,9 +417,19 @@ export function MutationTable({
         }
         return byGene;
     }, [sample.cna_alterations]);
-    if (!mutations?.length) {
+    if (!sample.mutations?.length) {
         return mutationEmptyState(sample, mutationDataStatus);
     }
+    const showOncoKb = isWsiOncoKbEnabled();
+    const showCivic = isWsiCivicEnabled();
+    // The hotspot icon follows show_hotspot, as in the patient view.
+    const showHotspots = isWsiHotspotEnabled();
+    const mutations = [...sample.mutations].sort((a, b) =>
+        compareAnnotatedMutations(a, b, showHotspots)
+    );
+    // The column stays for hotspot flags without OncoKB or CIViC.
+    const showAnnotations =
+        showOncoKb || showCivic || (showHotspots && mutations.some(isHotspot));
     const shown =
         showAll || mutations.length <= MUTATION_ROW_LIMIT
             ? mutations
@@ -302,13 +439,17 @@ export function MutationTable({
         <div>
             <table style={compactTableStyle}>
                 <colgroup>
-                    <col style={{ width: '40%' }} />
-                    <col style={{ width: '60%' }} />
+                    <col style={{ width: showAnnotations ? '34%' : '40%' }} />
+                    <col style={{ width: showAnnotations ? '38%' : '60%' }} />
+                    {showAnnotations && <col style={{ width: '28%' }} />}
                 </colgroup>
                 <thead>
                     <tr>
                         <th style={compactThStyle}>Gene</th>
                         <th style={compactThStyle}>Variant</th>
+                        {showAnnotations && (
+                            <th style={compactThStyle}>Annot</th>
+                        )}
                     </tr>
                 </thead>
                 <tbody>
@@ -348,6 +489,16 @@ export function MutationTable({
                                         </span>
                                     )}
                                 </td>
+                                {showAnnotations && (
+                                    <td style={annotCellStyle}>
+                                        <MutationAnnotations
+                                            mutation={mutation}
+                                            showOncoKb={showOncoKb}
+                                            showCivic={showCivic}
+                                            showHotspots={showHotspots}
+                                        />
+                                    </td>
+                                )}
                             </tr>
                         );
                     })}
@@ -376,18 +527,25 @@ export function CnaTable({
 }): React.ReactElement | null {
     const cnas = sample.cna_alterations;
     if (!cnas?.length) return null;
+    const showOncoKb = isWsiOncoKbEnabled();
+    const showCivic = isWsiCivicEnabled();
+    const showAnnotations = showOncoKb || showCivic;
 
     return (
         <div>
             <table style={compactTableStyle}>
                 <colgroup>
-                    <col style={{ width: '50%' }} />
-                    <col style={{ width: '50%' }} />
+                    <col style={{ width: showAnnotations ? '42%' : '50%' }} />
+                    <col style={{ width: showAnnotations ? '40%' : '50%' }} />
+                    {showAnnotations && <col style={{ width: '18%' }} />}
                 </colgroup>
                 <thead>
                     <tr>
                         <th style={compactThStyle}>Gene</th>
                         <th style={compactThStyle}>CNA</th>
+                        {showAnnotations && (
+                            <th style={compactThStyle}>Annot</th>
+                        )}
                     </tr>
                 </thead>
                 <tbody>
@@ -408,6 +566,59 @@ export function CnaTable({
                                     {cnaLabel(cna.cnaValue)}
                                 </DetailTip>
                             </td>
+                            {showAnnotations && (
+                                <td style={annotCellStyle}>
+                                    {showOncoKb && (
+                                        <AnnotationIconSlot>
+                                            <OncoKbAnnotationLink
+                                                label={`${cna.gene} ${cnaLabel(
+                                                    cna.cnaValue
+                                                )}`}
+                                                annotation={cna}
+                                                href={buildOncoKbUrl(cna.gene)}
+                                                card={
+                                                    <OncoKbCard
+                                                        title={`${
+                                                            cna.gene
+                                                        } ${cnaLabel(
+                                                            cna.cnaValue
+                                                        )}`}
+                                                        annotation={cna}
+                                                        href={buildOncoKbUrl(
+                                                            cna.gene
+                                                        )}
+                                                    >
+                                                        {cnaDetails(cna).map(
+                                                            detail => (
+                                                                <div
+                                                                    key={detail}
+                                                                    style={{
+                                                                        marginBottom: 6,
+                                                                    }}
+                                                                >
+                                                                    {detail}
+                                                                </div>
+                                                            )
+                                                        )}
+                                                    </OncoKbCard>
+                                                }
+                                            />
+                                        </AnnotationIconSlot>
+                                    )}
+                                    {showCivic && cna.civicEntry && (
+                                        <AnnotationIconSlot>
+                                            <Civic
+                                                civicEntry={cna.civicEntry}
+                                                civicStatus="complete"
+                                                hasCivicVariants={
+                                                    cna.hasCivicVariants !==
+                                                    false
+                                                }
+                                            />
+                                        </AnnotationIconSlot>
+                                    )}
+                                </td>
+                            )}
                         </tr>
                     ))}
                 </tbody>
@@ -423,20 +634,23 @@ export function StructuralVariantTable({
 }): React.ReactElement | null {
     const structuralVariants = sample.structural_variants;
     if (!structuralVariants?.length) return null;
+    const showOncoKb = isWsiOncoKbEnabled();
 
     return (
         <div>
             <table style={{ ...compactTableStyle, marginTop: 6 }}>
                 <colgroup>
-                    <col style={{ width: '28%' }} />
-                    <col style={{ width: '28%' }} />
-                    <col style={{ width: '44%' }} />
+                    <col style={{ width: showOncoKb ? '26%' : '28%' }} />
+                    <col style={{ width: showOncoKb ? '26%' : '28%' }} />
+                    <col style={{ width: showOncoKb ? '36%' : '44%' }} />
+                    {showOncoKb && <col style={{ width: '12%' }} />}
                 </colgroup>
                 <thead>
                     <tr>
                         <th style={compactThStyle}>Gene 1</th>
                         <th style={compactThStyle}>Gene 2</th>
                         <th style={compactThStyle}>Variant Class</th>
+                        {showOncoKb && <th style={compactThStyle}>Annot</th>}
                     </tr>
                 </thead>
                 <tbody>
@@ -461,10 +675,41 @@ export function StructuralVariantTable({
                                     {sv.variantClass}
                                 </DetailTip>
                             </td>
+                            {showOncoKb && (
+                                <td style={annotCellStyle}>
+                                    <StructuralVariantOncoKb sv={sv} />
+                                </td>
+                            )}
                         </tr>
                     ))}
                 </tbody>
             </table>
         </div>
+    );
+}
+
+function StructuralVariantOncoKb({ sv }: { sv: StructuralVariantDetail }) {
+    const genes = [sv.gene1, sv.gene2].filter(gene => gene && gene !== '—');
+    if (!genes.length) return null;
+    const href = buildOncoKbUrl(genes[0]);
+    const label = genes.join(' / ');
+    return (
+        <OncoKbAnnotationLink
+            label={label}
+            annotation={sv}
+            href={href}
+            card={
+                <OncoKbCard title={label} annotation={sv} href={href}>
+                    <div style={{ marginBottom: 6 }}>
+                        {[
+                            `Variant class: ${sv.variantClass}`,
+                            ...structuralVariantDetails(sv),
+                        ].map(detail => (
+                            <div key={detail}>{detail}</div>
+                        ))}
+                    </div>
+                </OncoKbCard>
+            }
+        />
     );
 }

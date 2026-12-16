@@ -8,6 +8,7 @@ import { WsiViewerController } from './wsiViewerController';
 import * as wsiMetaUtils from './wsiMetaUtils';
 import * as wsiSlideUtils from './wsiSlideUtils';
 import * as wsiCbioportalDataUtils from './wsiCbioportalDataUtils';
+import * as wsiMolecularAnnotationDataUtils from './wsiMolecularAnnotationDataUtils';
 import { clearPatientHierarchyCache } from './wsiHierarchyFetchCache';
 import { clearWsiCbioportalRequestCaches } from './wsiCbioportalDataUtils';
 import { clearWsiSlideSources } from './wsiAuth';
@@ -28,7 +29,15 @@ import {
 } from './wsiViewerConfig';
 
 // Component tests use a synthetic origin, so keep portal API URLs relative.
+let annotationsEnabled = false;
 const testMolecularServices: WsiMolecularServices = {
+    showOncoKb: () => annotationsEnabled,
+    showCivic: () => annotationsEnabled,
+    getOncoKbApiUrl: () => '/proxy/oncokb',
+    getOncoKbClient: () => {
+        throw new Error('OncoKB client is not used by these tests');
+    },
+    getCivicCnaVariants: () => ({}),
     getSimplifiedMutationType: (type: string) => type.toLowerCase(),
 };
 
@@ -41,7 +50,10 @@ function configureTestRuntime(overrides: Partial<WsiViewerConfig> = {}) {
 }
 
 configureTestRuntime();
-beforeEach(() => configureTestRuntime());
+beforeEach(() => {
+    annotationsEnabled = false;
+    configureTestRuntime();
+});
 
 // Controllers that started a hierarchy load, a mount or sample enrichment are
 // disposed after each test, so their background requests and retries cannot
@@ -948,7 +960,7 @@ describe('WSIViewer — sample enrichment scheduling', () => {
             expect((inst as any).mutationDataStatus).toBe('unprofiled');
             expect(fetchMock).toHaveBeenCalledTimes(1);
             expect(fetchMock.mock.calls[0][0]).toBe(
-                '/api/studies/study-1/molecular-profiles?projection=SUMMARY'
+                '/api/studies/study-1/molecular-profiles?projection=DETAILED'
             );
         } finally {
             applySpy.mockRestore();
@@ -1221,5 +1233,369 @@ describe('WSIViewer — sample enrichment scheduling', () => {
         } finally {
             clinicalSpy.mockRestore();
         }
+    });
+});
+
+describe('WSIViewer — OncoKB and CIViC annotations', () => {
+    afterEach(() => {
+        jest.restoreAllMocks();
+    });
+
+    function stubDataStages(inst: any) {
+        jest.spyOn(inst, 'fetchAndMergeClinicalData').mockResolvedValue(
+            undefined
+        );
+        jest.spyOn(inst, 'fetchAndMergeMutations').mockResolvedValue(
+            'study_mutations'
+        );
+        jest.spyOn(inst, 'fetchAndMergeCNA').mockResolvedValue(undefined);
+        jest.spyOn(inst, 'fetchAndMergeStructuralVariants').mockResolvedValue(
+            undefined
+        );
+        jest.spyOn(inst, 'fetchAndMergeVariantCounts').mockResolvedValue(
+            undefined
+        );
+    }
+
+    it('reads the OncoKB and CIViC settings when a patient loads', async () => {
+        const inst = makeInstance('https://tiles.example.com/patient/P-1');
+        inst.viewerState.hierarchy = makeHierarchy(
+            [makeSlide({ slide_key: 'A' })],
+            'P-1'
+        );
+        stubDataStages(inst);
+        const oncoKbSpy = jest
+            .spyOn(inst, 'fetchAndMergeOncoKbAnnotations')
+            .mockResolvedValue(undefined);
+        const civicSpy = jest
+            .spyOn(inst, 'fetchAndMergeCivicAnnotations')
+            .mockResolvedValue(undefined);
+
+        await inst.runSampleEnrichment('study-1', 'P-1', ['S-1'], () => true);
+        expect(oncoKbSpy).not.toHaveBeenCalled();
+        expect(civicSpy).not.toHaveBeenCalled();
+
+        annotationsEnabled = true;
+        await inst.runSampleEnrichment('study-1', 'P-1', ['S-1'], () => true);
+        expect(oncoKbSpy).toHaveBeenCalledWith('study-1', expect.any(Function));
+        expect(civicSpy).toHaveBeenCalledWith(expect.any(Function));
+    });
+
+    it('looks up hotspots only when the host enables them', async () => {
+        let hotspotsEnabled = false;
+        configureTestRuntime({
+            molecular: {
+                ...testMolecularServices,
+                showHotspots: () => hotspotsEnabled,
+                getHotspots: () => Promise.resolve([]),
+            },
+        });
+        const inst = makeInstance('https://tiles.example.com/patient/P-1');
+        inst.viewerState.hierarchy = makeHierarchy(
+            [makeSlide({ slide_key: 'A' })],
+            'P-1'
+        );
+        stubDataStages(inst);
+        const hotspotSpy = jest
+            .spyOn(inst, 'fetchAndMergeHotspots')
+            .mockResolvedValue(undefined);
+
+        await inst.runSampleEnrichment('study-1', 'P-1', ['S-1'], () => true);
+        expect(hotspotSpy).not.toHaveBeenCalled();
+
+        hotspotsEnabled = true;
+        await inst.runSampleEnrichment('study-1', 'P-1', ['S-1'], () => true);
+        expect(hotspotSpy).toHaveBeenCalledWith(
+            'study-1',
+            expect.any(Function)
+        );
+    });
+
+    it("annotates for the sample's OncoTree code and the study's genome", async () => {
+        annotationsEnabled = true;
+        const inst = makeInstance('https://tiles.example.com/patient/P-1');
+        const hierarchy = makeHierarchy([makeSlide({ slide_key: 'A' })], 'P-1');
+        hierarchy.samples[0].mutations = [
+            {
+                token: 'KRAS G12D',
+                gene: 'KRAS',
+                proteinChange: 'G12D',
+                entrezGeneId: 3845,
+                consequence: 'Missense_Mutation',
+            },
+        ];
+        inst.viewerState.hierarchy = hierarchy;
+        jest.spyOn(
+            wsiCbioportalDataUtils,
+            'fetchStudyMolecularProfiles'
+        ).mockResolvedValue({
+            mutation: 'study_mutations',
+            discreteCna: null,
+            structuralVariant: null,
+            referenceGenome: 'hg38',
+        });
+        const mutationSpy = jest
+            .spyOn(
+                wsiMolecularAnnotationDataUtils,
+                'fetchOncoKbMutationAnnotations'
+            )
+            .mockResolvedValue([
+                {
+                    id: '3845_G12D_Missense_Mutation_COAD',
+                    oncogenic: 'Oncogenic',
+                },
+            ]);
+
+        await inst.fetchAndMergeOncoKbAnnotations('study-1', () => true);
+
+        expect(mutationSpy).toHaveBeenCalledWith(
+            [
+                {
+                    entry: expect.objectContaining({ token: 'KRAS G12D' }),
+                    tumorType: 'COAD',
+                },
+            ],
+            'GRCh38'
+        );
+        expect(
+            inst.viewerState.hierarchy.samples[0].mutations[0].oncogenic
+        ).toBe('Oncogenic');
+        expect(
+            inst.viewerState.hierarchy.samples[0].mutations[0].oncoKbStatus
+        ).toBe('complete');
+        inst.cancelScheduledHierarchyRefresh();
+    });
+
+    it("marks the rows' OncoKB lookups as failed when a request fails", async () => {
+        annotationsEnabled = true;
+        const inst = makeInstance('https://tiles.example.com/patient/P-1');
+        const hierarchy = makeHierarchy([makeSlide({ slide_key: 'A' })], 'P-1');
+        hierarchy.samples[0].mutations = [
+            {
+                token: 'KRAS G12D',
+                gene: 'KRAS',
+                proteinChange: 'G12D',
+                entrezGeneId: 3845,
+                consequence: 'Missense_Mutation',
+            },
+        ];
+        hierarchy.samples[0].cna_alterations = [
+            { gene: 'ERBB2', entrezGeneId: 2064, cnaValue: 2 },
+        ];
+        inst.viewerState.hierarchy = hierarchy;
+        jest.spyOn(
+            wsiCbioportalDataUtils,
+            'fetchStudyMolecularProfiles'
+        ).mockResolvedValue({
+            mutation: 'study_mutations',
+            discreteCna: 'study_gistic',
+            structuralVariant: null,
+            referenceGenome: 'hg19',
+        });
+        jest.spyOn(
+            wsiMolecularAnnotationDataUtils,
+            'fetchOncoKbMutationAnnotations'
+        ).mockResolvedValue(null);
+        jest.spyOn(
+            wsiMolecularAnnotationDataUtils,
+            'fetchOncoKbCnaAnnotations'
+        ).mockResolvedValue([]);
+
+        await inst.fetchAndMergeOncoKbAnnotations('study-1', () => true);
+
+        const [sample] = inst.viewerState.hierarchy.samples;
+        expect(sample.mutations[0].oncoKbStatus).toBe('error');
+        // A lookup that worked but found nothing is complete.
+        expect(sample.cna_alterations[0].oncoKbStatus).toBe('complete');
+        inst.cancelScheduledHierarchyRefresh();
+    });
+
+    it("marks every row's OncoKB lookup as failed without the study's genome", async () => {
+        annotationsEnabled = true;
+        const inst = makeInstance('https://tiles.example.com/patient/P-1');
+        const hierarchy = makeHierarchy([makeSlide({ slide_key: 'A' })], 'P-1');
+        hierarchy.samples[0].mutations = [
+            { token: 'KRAS G12D', gene: 'KRAS', proteinChange: 'G12D' },
+        ];
+        inst.viewerState.hierarchy = hierarchy;
+        jest.spyOn(console, 'debug').mockImplementation(() => {});
+        jest.spyOn(
+            wsiCbioportalDataUtils,
+            'fetchStudyMolecularProfiles'
+        ).mockRejectedValue(new Error('503'));
+        const mutationSpy = jest.spyOn(
+            wsiMolecularAnnotationDataUtils,
+            'fetchOncoKbMutationAnnotations'
+        );
+
+        await inst.fetchAndMergeOncoKbAnnotations('study-1', () => true);
+
+        expect(mutationSpy).not.toHaveBeenCalled();
+        expect(
+            inst.viewerState.hierarchy.samples[0].mutations[0].oncoKbStatus
+        ).toBe('error');
+        inst.cancelScheduledHierarchyRefresh();
+    });
+
+    it("flags the host's recurrent, v3 and 3D hotspots for the study's genome", async () => {
+        const getHotspots = jest
+            .fn()
+            .mockResolvedValue([{ recurrent: true, threeD: true, v3: true }]);
+        configureTestRuntime({
+            molecular: {
+                ...testMolecularServices,
+                showHotspots: () => true,
+                getHotspots,
+            },
+        });
+        const inst = makeInstance('https://tiles.example.com/patient/P-1');
+        const hierarchy = makeHierarchy([makeSlide({ slide_key: 'A' })], 'P-1');
+        const genomicLocation = {
+            chromosome: '9',
+            start: 139412270,
+            end: 139412270,
+            referenceAllele: 'C',
+            variantAllele: 'T',
+        };
+        hierarchy.samples[0].mutations = [
+            {
+                token: 'NOTCH1 C456Y',
+                gene: 'NOTCH1',
+                proteinChange: 'C456Y',
+                consequence: 'Missense_Mutation',
+                genomicLocation,
+            },
+            // Without a genomic location it is not looked up.
+            { token: 'TP53 X', gene: 'TP53', proteinChange: 'X' },
+        ];
+        inst.viewerState.hierarchy = hierarchy;
+        jest.spyOn(
+            wsiCbioportalDataUtils,
+            'fetchStudyMolecularProfiles'
+        ).mockResolvedValue({
+            mutation: 'study_mutations',
+            discreteCna: null,
+            structuralVariant: null,
+            referenceGenome: 'hg19',
+        });
+
+        await inst.fetchAndMergeHotspots('study-1', () => true);
+
+        expect(getHotspots).toHaveBeenCalledWith(
+            [
+                {
+                    gene: 'NOTCH1',
+                    mutationType: 'Missense_Mutation',
+                    genomicLocation,
+                },
+            ],
+            'hg19'
+        );
+        const [notch1, tp53] = inst.viewerState.hierarchy.samples[0].mutations;
+        expect(notch1.hotspot3d).toBe(true);
+        expect(notch1.recurrentHotspot).toBe(true);
+        expect(notch1.hotspotV3).toBe(true);
+        expect(tp53.hotspot3d).toBeUndefined();
+        expect(tp53.hotspotV3).toBeUndefined();
+        inst.cancelScheduledHierarchyRefresh();
+    });
+
+    it('leaves mutations unflagged when the hotspot lookup fails', async () => {
+        configureTestRuntime({
+            molecular: {
+                ...testMolecularServices,
+                showHotspots: () => true,
+                getHotspots: () => Promise.reject(new Error('down')),
+            },
+        });
+        const inst = makeInstance('https://tiles.example.com/patient/P-1');
+        const hierarchy = makeHierarchy([makeSlide({ slide_key: 'A' })], 'P-1');
+        hierarchy.samples[0].mutations = [
+            {
+                token: 'NOTCH1 C456Y',
+                gene: 'NOTCH1',
+                proteinChange: 'C456Y',
+                genomicLocation: {
+                    chromosome: '9',
+                    start: 1,
+                    end: 1,
+                    referenceAllele: 'C',
+                    variantAllele: 'T',
+                },
+            },
+        ];
+        inst.viewerState.hierarchy = hierarchy;
+        jest.spyOn(
+            wsiCbioportalDataUtils,
+            'fetchStudyMolecularProfiles'
+        ).mockResolvedValue({
+            mutation: 'study_mutations',
+            discreteCna: null,
+            structuralVariant: null,
+            referenceGenome: null,
+        });
+        const debug = jest.spyOn(console, 'debug').mockImplementation(() => {});
+
+        await inst.fetchAndMergeHotspots('study-1', () => true);
+
+        expect(
+            inst.viewerState.hierarchy.samples[0].mutations[0].hotspot3d
+        ).toBeUndefined();
+        debug.mockRestore();
+    });
+
+    it('drops annotations that arrive after the patient changed', async () => {
+        annotationsEnabled = true;
+        const inst = makeInstance('https://tiles.example.com/patient/P-1');
+        const makeAnnotatedHierarchy = (patientId: string) => {
+            const hierarchy = makeHierarchy(
+                [makeSlide({ slide_key: `${patientId}-slide` })],
+                patientId
+            );
+            hierarchy.samples[0].mutations = [
+                {
+                    token: 'KRAS G12D',
+                    gene: 'KRAS',
+                    proteinChange: 'G12D',
+                    entrezGeneId: 3845,
+                },
+            ];
+            return hierarchy;
+        };
+        inst.viewerState.hierarchy = makeAnnotatedHierarchy('P-A');
+        // The observable copy the viewer holds.
+        const hierarchyA = inst.viewerState.hierarchy;
+        jest.spyOn(
+            wsiCbioportalDataUtils,
+            'fetchStudyMolecularProfiles'
+        ).mockResolvedValue({
+            mutation: 'study_mutations',
+            discreteCna: null,
+            structuralVariant: null,
+            referenceGenome: 'hg19',
+        });
+        const annotations = deferredPromise<any[]>();
+        jest.spyOn(
+            wsiMolecularAnnotationDataUtils,
+            'fetchOncoKbMutationAnnotations'
+        ).mockReturnValue(annotations.promise);
+
+        const pending = inst.fetchAndMergeOncoKbAnnotations(
+            'study-1',
+            () => inst.viewerState.hierarchy === hierarchyA
+        );
+        for (let tick = 0; tick < 5; tick += 1) {
+            await Promise.resolve();
+        }
+        inst.viewerState.hierarchy = makeAnnotatedHierarchy('P-B');
+        annotations.resolve([
+            { id: '3845_G12D__COAD', oncogenic: 'Oncogenic' },
+        ]);
+        await pending;
+
+        expect(hierarchyA.samples[0].mutations[0].oncogenic).toBeUndefined();
+        expect(
+            inst.viewerState.hierarchy.samples[0].mutations[0].oncogenic
+        ).toBeUndefined();
     });
 });
