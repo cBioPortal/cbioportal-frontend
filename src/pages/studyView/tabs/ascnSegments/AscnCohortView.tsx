@@ -124,6 +124,14 @@ export default class AscnCohortView extends React.Component<
         );
     }
 
+    @computed get sampleLabels() {
+        const labels: { [sampleKey: string]: string } = {};
+        for (const s of this.ascnData.samples) {
+            labels[s.sampleKey] = s.sampleId;
+        }
+        return labels;
+    }
+
     @computed get sortLabel() {
         return this.controls.sortKey.type === 'position'
             ? `chr${this.controls.sortKey.chromosome}:${Math.round(
@@ -419,6 +427,7 @@ export default class AscnCohortView extends React.Component<
                         sampleKeys={this.sortedSampleKeys}
                         mode={this.controls.mode}
                         onSortAtPosition={this.sortAtPosition}
+                        sampleLabels={this.sampleLabels}
                         width={this.chartWidth}
                         maxHeight={WindowStore.size.height * 0.7}
                     />

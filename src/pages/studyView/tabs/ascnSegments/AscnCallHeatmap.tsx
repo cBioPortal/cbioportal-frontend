@@ -21,6 +21,7 @@ interface IAscnCallHeatmapProps {
     width?: number;
     rowHeight?: number;
     maxHeight: number;
+    sampleLabels?: { [sampleKey: string]: string };
 }
 
 const MARGIN = { top: 26, bottom: 30, ...ASCN_CHART_HORIZONTAL_MARGIN };
@@ -43,11 +44,23 @@ interface IContextMenu {
     position: number;
 }
 
+interface ISegmentInfo {
+    x: number;
+    y: number;
+    lines: [string, string][];
+}
+
 export default class AscnCallHeatmap extends React.PureComponent<
     IAscnCallHeatmapProps,
-    { menu?: IContextMenu; scrollTop: number }
+    { menu?: IContextMenu; info?: ISegmentInfo; scrollTop: number }
 > {
-    state: { menu?: IContextMenu; scrollTop: number } = { scrollTop: 0 };
+    state: {
+        menu?: IContextMenu;
+        info?: ISegmentInfo;
+        scrollTop: number;
+    } = { scrollTop: 0 };
+
+    private plotRect: SVGRectElement | null = null;
 
     private groupedSegments?: {
         source: AscnSegment[];
@@ -119,6 +132,130 @@ export default class AscnCallHeatmap extends React.PureComponent<
     };
 
     private closeMenu = () => this.setState({ menu: undefined });
+    private closeInfo = () => this.setState({ info: undefined });
+
+    // Shows the sample, call and location of the segment under the click.
+    private onClick = (e: React.MouseEvent<SVGSVGElement>) => {
+        const {
+            layout,
+            width,
+            sampleKeys,
+            rowHeight,
+            sampleLabels,
+        } = this.props;
+        if (!this.plotRect) {
+            return;
+        }
+        const box = this.plotRect.getBoundingClientRect();
+        const x = e.clientX - box.left;
+        const y = e.clientY - box.top;
+        if (x < 0 || y < 0 || x > box.width || y > box.height) {
+            return;
+        }
+        const hit = genomePositionToChromosome(
+            layout,
+            (x / (width! - MARGIN.left - MARGIN.right)) * layout.totalGenome
+        );
+        const sampleKey = sampleKeys[Math.floor(y / rowHeight!)];
+        if (!hit || sampleKey === undefined) {
+            return;
+        }
+        const seg = this.props.segments.find(
+            s =>
+                s.sampleKey === sampleKey &&
+                s.chromosome === hit.chromosome &&
+                s.start <= hit.position &&
+                hit.position <= s.end
+        );
+        const lines: [string, string][] = [
+            ['Sample: ', sampleLabels?.[sampleKey] ?? sampleKey],
+            [
+                'Position: ',
+                `chr${hit.chromosome}:${Math.round(
+                    hit.position
+                ).toLocaleString()}`,
+            ],
+        ];
+        if (seg) {
+            lines.push(
+                [
+                    'Location: ',
+                    `chr${
+                        seg.chromosome
+                    }:${seg.start.toLocaleString()}-${seg.end.toLocaleString()}`,
+                ],
+                ['Call: ', seg.call || 'NA'],
+                ['TCN: ', String(seg.tcn ?? 'NA')],
+                ['LCN: ', String(seg.lcn ?? 'NA')]
+            );
+            if (seg.cellularFraction !== null) {
+                lines.push([
+                    'Cellular fraction: ',
+                    String(seg.cellularFraction),
+                ]);
+            }
+        } else {
+            lines.push(['', 'No segment at this position']);
+        }
+        this.setState({ info: { x: e.clientX, y: e.clientY, lines } });
+    };
+
+    private renderInfo() {
+        const { info } = this.state;
+        if (!info) {
+            return null;
+        }
+        return (
+            <>
+                <div
+                    style={{ position: 'fixed', inset: 0, zIndex: 1999 }}
+                    onClick={this.closeInfo}
+                />
+                <div
+                    style={{
+                        position: 'fixed',
+                        left: info.x + 8,
+                        top: info.y + 8,
+                        zIndex: 2000,
+                        border: '1px solid #7F7F7F',
+                        borderRadius: 4,
+                        background: '#fff',
+                        fontFamily: '"Open Sans", sans-serif',
+                        fontSize: 'small',
+                        cursor: 'default',
+                    }}
+                >
+                    <div
+                        style={{
+                            height: 24,
+                            background: '#eee',
+                            borderBottom: '1px solid #7F7F7F',
+                            borderRadius: '4px 4px 0 0',
+                            textAlign: 'right',
+                            padding: '0 4px',
+                            color: '#7F7F7F',
+                            fontSize: 14,
+                            lineHeight: '24px',
+                            cursor: 'pointer',
+                        }}
+                        onClick={this.closeInfo}
+                    >
+                        ✖
+                    </div>
+                    <div style={{ padding: '2px 4px', minWidth: 220 }}>
+                        {info.lines.map(([label, value]) => (
+                            <div key={label} style={{ whiteSpace: 'nowrap' }}>
+                                <span style={{ fontWeight: 'bolder' }}>
+                                    {label}
+                                </span>
+                                {value}
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </>
+        );
+    }
 
     private sortFromMenu() {
         const { menu } = this.state;
@@ -297,6 +434,7 @@ export default class AscnCallHeatmap extends React.PureComponent<
                 width={width}
                 height={svgHeight}
                 onContextMenu={allRows ? undefined : this.onContextMenu}
+                onClick={allRows ? undefined : this.onClick}
             >
                 <text
                     x={MARGIN.left}
@@ -311,6 +449,7 @@ export default class AscnCallHeatmap extends React.PureComponent<
                         plotOffset})`}
                 >
                     <rect
+                        ref={el => (this.plotRect = el)}
                         x={0}
                         y={0}
                         width={plotWidth}
@@ -392,6 +531,7 @@ export default class AscnCallHeatmap extends React.PureComponent<
                 onScroll={this.onScroll}
             >
                 {this.renderMenu()}
+                {this.renderInfo()}
                 {this.renderSvg(false)}
             </div>
         );
