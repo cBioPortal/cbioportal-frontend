@@ -1568,6 +1568,13 @@ export class EmbeddingsPanel extends React.Component<
         return keys;
     }
 
+    // MobX tracks props as one value, so a computed reading them directly is
+    // rebuilt on every parent render. The tab renders from these computeds, so
+    // that would loop; this passes on only a change of the effect itself.
+    @computed private get selectionEffect(): 'filter' | 'highlight' {
+        return this.props.selectionEffect;
+    }
+
     // A hidden category is removed in either mode; a selection only removes
     // its remainder in filter mode (highlight dims it instead).
     // Shared with the other panels, so the page filter's exclusions stay
@@ -1575,14 +1582,14 @@ export class EmbeddingsPanel extends React.Component<
     // panel's sample-level exclusion would otherwise hide.
     @computed get ownHiddenSampleKeys(): Set<string> {
         const keys = new Set<string>(this.hiddenCategoryKeys);
-        if (this.props.selectionEffect === 'filter') {
+        if (this.selectionEffect === 'filter') {
             this.localSelectionExcludedKeys.forEach(key => keys.add(key));
         }
         return keys;
     }
 
     @computed private get deemphasizedKeys(): Set<string> {
-        if (this.props.selectionEffect !== 'highlight') {
+        if (this.selectionEffect !== 'highlight') {
             return new Set<string>();
         }
         return this.excludedKeys;
@@ -1648,7 +1655,7 @@ export class EmbeddingsPanel extends React.Component<
             return [];
         }
         const pageFilteredKeys =
-            this.props.selectionEffect === 'filter'
+            this.selectionEffect === 'filter'
                 ? this.storeExcludedKeys
                 : new Set<string>();
 
