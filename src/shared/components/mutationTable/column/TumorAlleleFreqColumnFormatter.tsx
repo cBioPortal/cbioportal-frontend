@@ -1,4 +1,5 @@
 import * as React from 'react';
+import _ from 'lodash';
 import {
     DefaultTooltip,
     TableCellStatus,
@@ -40,7 +41,7 @@ export default class TumorAlleleFreqColumnFormatter {
             mutations
         );
 
-        if (frequency) {
+        if (!_.isNil(frequency)) {
             const altReads = mutations[0].tumorAltCount;
             const refReads = mutations[0].tumorRefCount;
 
@@ -59,7 +60,7 @@ export default class TumorAlleleFreqColumnFormatter {
             mutations
         );
 
-        if (frequency) {
+        if (!_.isNil(frequency)) {
             return getFormattedFrequencyValue(frequency);
         }
 
@@ -80,14 +81,16 @@ export default class TumorAlleleFreqColumnFormatter {
             return null;
         }
 
-        return altReads / (altReads + refReads);
+        const frequency = altReads / (altReads + refReads);
+
+        return isNaN(frequency) ? null : frequency;
     }
 
     public static isVisible(allMutations?: Mutation[][]): boolean {
         if (allMutations) {
             for (const rowMutations of allMutations) {
                 const frequency = this.getSortValue(rowMutations);
-                if (frequency) {
+                if (!_.isNil(frequency)) {
                     return true;
                 }
             }
