@@ -452,7 +452,8 @@ export default class CoExpressionTab extends React.Component<
                                 width: 376,
                                 marginLeft: 4,
                                 marginRight: 4,
-                                zIndex: 10 /* so that on top when opened*/,
+                                // above the results table's sticky header (z-index 10) so the open menu isn't covered
+                                zIndex: 20,
                             }}
                         >
                             <Select
@@ -482,7 +483,8 @@ export default class CoExpressionTab extends React.Component<
                                 width: 376,
                                 marginLeft: 4,
                                 marginRight: 4,
-                                zIndex: 15 /* so that on top when opened*/,
+                                // above the results table's sticky header (z-index 10) so the open menu isn't covered
+                                zIndex: 25,
                             }}
                         >
                             <Select

@@ -24,6 +24,7 @@ describe('PatientViewPage', () => {
             mock = {
                 urlWrapper: {
                     updateURL: updateURLStub,
+                    query: { studyId: 'study_a', fusionId: 'F1' },
                 },
             };
 
@@ -37,6 +38,15 @@ describe('PatientViewPage', () => {
             handleSampleClick.call(mock, 1, ev);
             assert.isTrue(updateURLStub.calledOnce);
             assert.isTrue(preventDefaultStub.called);
+        });
+
+        it('clears the previous case params, keeping the study', () => {
+            handleSampleClick.call(mock, 'S2', ev);
+            assert.deepEqual(updateURLStub.firstCall.args, [
+                { studyId: 'study_a', sampleId: 'S2' },
+                undefined,
+                true,
+            ]);
         });
 
         it('does not call updateRoute or preventDefault if altKey is true', () => {
@@ -58,6 +68,41 @@ describe('PatientViewPage', () => {
             handleSampleClick.call(mock, 1, ev);
             assert.isFalse(updateURLStub.called);
             assert.isFalse(preventDefaultStub.called);
+        });
+    });
+
+    describe('handlePatientClick', () => {
+        const handlePatientClick = (componentUnderTest as any).prototype
+            .handlePatientClick;
+
+        let updateURLStub: sinon.SinonStub, mock: any;
+
+        beforeEach(() => {
+            updateURLStub = sinon.stub();
+            mock = {
+                urlWrapper: {
+                    updateURL: updateURLStub,
+                    query: { studyId: 'study_a', fusionId: 'F1' },
+                },
+            };
+        });
+
+        it('clears the previous patient params, keeping the study', () => {
+            handlePatientClick.call(mock, 'PATIENT_2');
+            assert.deepEqual(updateURLStub.firstCall.args, [
+                { studyId: 'study_a', caseId: 'PATIENT_2' },
+                undefined,
+                true,
+            ]);
+        });
+
+        it('uses the study of a study-qualified patient id', () => {
+            handlePatientClick.call(mock, 'study_b:PATIENT_2');
+            assert.deepEqual(updateURLStub.firstCall.args, [
+                { studyId: 'study_b', caseId: 'PATIENT_2' },
+                undefined,
+                true,
+            ]);
         });
     });
 });

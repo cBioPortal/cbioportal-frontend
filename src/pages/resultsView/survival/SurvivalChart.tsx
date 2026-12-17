@@ -33,6 +33,7 @@ import {
     SurvivalSummary,
     ScatterData,
     calculateLabelWidth,
+    parseLandmarkValues,
 } from './SurvivalUtil';
 import { toConditionalPrecision } from 'shared/lib/NumberUtils';
 import { getPatientViewUrl } from '../../../shared/api/urls';
@@ -145,6 +146,7 @@ export interface ISurvivalChartProps {
 }
 
 const MIN_GROUP_SIZE_FOR_LOGRANK = 10;
+const MINIMUM_P_VALUE_EXPONENT = -10;
 // Start to down sampling when there are more than 1000 dots in the plot.
 const SURVIVAL_DOWN_SAMPLING_THRESHOLD = 1000;
 
@@ -581,6 +583,11 @@ export default class SurvivalChartExtended
             showNA
         ) {
             return 'N/A (<10 cases in a group)';
+        } else if (
+            this.props.pValue === 0 ||
+            Math.log10(this.props.pValue!) < MINIMUM_P_VALUE_EXPONENT
+        ) {
+            return `<10^${MINIMUM_P_VALUE_EXPONENT}`;
         } else {
             return toConditionalPrecision(this.props.pValue!, 3, 0.01);
         }
@@ -1159,20 +1166,18 @@ export default class SurvivalChartExtended
     }
 
     @action updateLandmarkValues(event: any): LandmarkLineValues[] {
-        const landmarkValues: [] =
-            event.target.value.split(',').length == 1
-                ? event.target.value.split(' ')
-                : event.target.value.split(',');
-        const landmarkArray = landmarkValues.map(
-            item =>
+        const landmarkArray = parseLandmarkValues(event.target.value).map(
+            value =>
                 ({
-                    xStart: Number(item),
-                    xEnd: Number(item),
+                    xStart: value,
+                    xEnd: value,
                     yStart: 0,
                     yEnd: 103,
                 } as LandmarkLineValues)
         );
-        this.updateLatestLandMarkPoint(landmarkArray[0].xStart);
+        this.updateLatestLandMarkPoint(
+            landmarkArray.length > 0 ? landmarkArray[0].xStart : 0
+        );
         this.updateVisibilityLandmarkLines();
         this.calculateGroupSize(landmarkArray.map(obj => obj.xStart));
         return (this.landmarkPoint = landmarkArray);

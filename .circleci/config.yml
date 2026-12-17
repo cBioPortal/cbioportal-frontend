@@ -416,7 +416,16 @@ jobs:
       - checkout
       - run:
           name: Install jq (not present in the Playwright Docker image)
-          command: apt-get update && apt-get install -y jq
+          # Retry the index update: a brief Ubuntu mirror sync otherwise
+          # fails the job before any report is merged.
+          command: |
+            for attempt in 1 2 3; do
+              apt-get -o Acquire::Retries=3 update && break
+              if [ "$attempt" = 3 ]; then exit 1; fi
+              echo "apt-get update failed (attempt $attempt), retrying in 30s"
+              sleep 30
+            done
+            apt-get -o Acquire::Retries=3 install -y jq
       - run:
           name: Wait for all remote_e2e_shards parallel runs to terminate
           # Polls the workflow's job list until the shards job is in a
@@ -722,6 +731,7 @@ jobs:
             - cbioportal-frontend/packages/cbioportal-frontend-commons/node_modules
             - cbioportal-frontend/packages/cbioportal-ts-api-client/node_modules
             - cbioportal-frontend/packages/cbioportal-utils/node_modules
+            - cbioportal-frontend/packages/cbioportal-wsi-viewer/node_modules
             - cbioportal-frontend/packages/genome-nexus-ts-api-client/node_modules
             - cbioportal-frontend/packages/oncokb-frontend-commons/node_modules
             - cbioportal-frontend/packages/oncokb-ts-api-client/node_modules
@@ -759,6 +769,7 @@ jobs:
             - cbioportal-frontend/packages/cbioportal-frontend-commons/.turbo
             - cbioportal-frontend/packages/cbioportal-ts-api-client/.turbo
             - cbioportal-frontend/packages/cbioportal-utils/.turbo
+            - cbioportal-frontend/packages/cbioportal-wsi-viewer/.turbo
             - cbioportal-frontend/packages/genome-nexus-ts-api-client/.turbo
             - cbioportal-frontend/packages/oncokb-frontend-commons/.turbo
             - cbioportal-frontend/packages/oncokb-ts-api-client/.turbo
@@ -775,6 +786,11 @@ jobs:
             cd cbioportal-frontend
             corepack enable
             pnpm run build
+      - run:
+          name: Check OpenSeadragon stays out of the initial bundle
+          command: |
+            cd cbioportal-frontend
+            pnpm run checkWsiBundle
       - run:
           name: Trim node_modules from workspace before persist
           command: |
@@ -937,8 +953,16 @@ jobs:
             nvm use 22.18.0
             sudo systemctl stop unattended-upgrades.service apt-daily.service apt-daily-upgrade.service apt-daily.timer apt-daily-upgrade.timer 2>/dev/null || true
             sudo killall apt apt-get 2>/dev/null || true
-            APT_OPTS='-o DPkg::Lock::Timeout=600 -o Dpkg::Use-Pty=0'
-            sudo apt-get $APT_OPTS update
+            APT_OPTS='-o DPkg::Lock::Timeout=600 -o Dpkg::Use-Pty=0 -o Acquire::Retries=3'
+            # Ubuntu mirrors briefly serve mismatched index files while they
+            # sync ("File has unexpected size ... Mirror sync in progress?"),
+            # so retry the index update before giving up.
+            for attempt in 1 2 3; do
+              sudo apt-get $APT_OPTS update && break
+              if [ "$attempt" = 3 ]; then exit 1; fi
+              echo "apt-get update failed (attempt $attempt), retrying in 30s"
+              sleep 30
+            done
             npx playwright install chromium
             # Install Playwright's chromium system dependencies via apt
             # directly with the same timeout/Pty options, so they don't
@@ -1130,7 +1154,16 @@ jobs:
       - checkout
       - run:
           name: Install jq (not present in the Playwright Docker image)
-          command: apt-get update && apt-get install -y jq
+          # Retry the index update: a brief Ubuntu mirror sync otherwise
+          # fails the job before any report is merged.
+          command: |
+            for attempt in 1 2 3; do
+              apt-get -o Acquire::Retries=3 update && break
+              if [ "$attempt" = 3 ]; then exit 1; fi
+              echo "apt-get update failed (attempt $attempt), retrying in 30s"
+              sleep 30
+            done
+            apt-get -o Acquire::Retries=3 install -y jq
       - run:
           name: Wait for all e2e_localdb_shards parallel runs to terminate
           # Polls the workflow's job list until the shards job is in a

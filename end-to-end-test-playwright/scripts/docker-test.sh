@@ -80,9 +80,11 @@ exec docker run --rm -i \
     -e PW_REMAP_LOCALHOST=1 \
     -e HOME=/tmp \
     -e CBIOPORTAL_URL="${CBIOPORTAL_URL:-}" \
+    -e CBIOPORTAL_E2E_COOKIE="${CBIOPORTAL_E2E_COOKIE:-}" \
     -e CI="${CI:-}" \
     -e LOCALDEV="${LOCALDEV}" \
     -e PW_LOCAL="${PW_LOCAL:-}" \
+    -e PW_AUTH_MODE="${PW_AUTH_MODE:-}" \
     ${LOCALDEV_ARGS[@]+"${LOCALDEV_ARGS[@]}"} \
     "${IMAGE}" \
     pnpm exec playwright test "$@"

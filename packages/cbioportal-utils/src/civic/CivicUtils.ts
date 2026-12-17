@@ -98,9 +98,11 @@ export function getCivicVariants(
             if (!_.isEmpty(geneVariants)) {
                 for (const variantName in geneVariants) {
                     // Only retrieve CNA variants
+                    const normalizedVariantName = variantName.toUpperCase();
                     if (
-                        variantName == CivicAlterationType.AMPLIFICATION ||
-                        variantName == CivicAlterationType.DELETION
+                        normalizedVariantName ===
+                            CivicAlterationType.AMPLIFICATION ||
+                        normalizedVariantName === CivicAlterationType.DELETION
                     ) {
                         if (!civicVariants[geneSymbol]) {
                             civicVariants[geneSymbol] = {};

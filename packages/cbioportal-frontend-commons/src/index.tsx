@@ -54,6 +54,8 @@ export * from './lib/TextTruncationUtils';
 export * from './lib/urls';
 export * from './lib/webdriverUtils';
 export * from './lib/TickUtils';
+export * from './lib/LogScaleUtils';
+export * from './lib/NumericTickFormatUtils';
 export * from './lib/MobxPromise';
 export * from './lib/mobxPromiseUtils';
 

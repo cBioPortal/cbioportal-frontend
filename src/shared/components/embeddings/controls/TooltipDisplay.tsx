@@ -1,5 +1,7 @@
 import * as React from 'react';
 import { EmbeddingPoint } from '../EmbeddingTypes';
+import { getPatientViewUrl, getSampleViewUrl } from 'shared/api/urls';
+import { TooltipDropdown } from './TooltipDropdown';
 
 export interface TooltipFieldValueMaps {
     // Keyed by clinical attribute id (e.g. 'CANCER_TYPE', 'OS_MONTHS').
@@ -21,9 +23,51 @@ export interface TooltipDisplayProps {
     // Labels for the fields the user picked from the tooltip fields dropdown
     // (value formats: `clinical_<id>`, `mapattr_<fieldName>`, `gene_<entrezGeneId>`).
     tooltipFieldOptions?: { value: string; label: string }[];
+    // Offered in a pinned tooltip to add or remove fields.
+    tooltipFieldGroups?: {
+        label: string;
+        options: { value: string; label: string }[];
+    }[];
+    onTooltipFieldsChange?: (fields: Set<string>) => void;
     clinicalAttributeValueMaps?: Map<string, Map<string, string>>;
     mapAttributeValueMaps?: Map<string, Map<string, string>>;
     geneValueMaps?: Map<number, Map<string, string>>;
+}
+
+// Sized to sit under the fields; the menu opens upward because the tooltip
+// is anchored to the bottom of the map.
+const FIELD_PICKER_STYLES = {
+    container: (base: any) => ({ ...base, width: '260px', marginTop: '6px' }),
+    control: (base: any) => ({
+        ...base,
+        fontSize: '12px',
+        minHeight: '28px',
+        boxShadow: 'none',
+    }),
+    menu: (base: any) => ({
+        ...base,
+        fontSize: '12px',
+        color: '#333',
+        zIndex: 9999,
+    }),
+};
+
+const REMOVE_FIELD_BUTTON_STYLE: React.CSSProperties = {
+    background: 'none',
+    border: 'none',
+    color: 'rgba(255,255,255,0.6)',
+    cursor: 'pointer',
+    padding: '0 0 0 6px',
+    fontSize: '12px',
+    lineHeight: 1,
+};
+
+interface TooltipFieldRow {
+    label: string;
+    value: string;
+    href?: string;
+    // The added field this row shows, which its remove button takes away.
+    addedField?: string;
 }
 
 const CLINICAL_ATTRIBUTE_FIELD_PREFIX = 'clinical_';
@@ -141,6 +185,8 @@ export const TooltipDisplay: React.FC<TooltipDisplayProps> = ({
     selectedTooltipFields,
     colorByLabel,
     tooltipFieldOptions,
+    tooltipFieldGroups,
+    onTooltipFieldsChange,
     clinicalAttributeValueMaps,
     mapAttributeValueMaps,
     geneValueMaps,
@@ -170,7 +216,23 @@ export const TooltipDisplay: React.FC<TooltipDisplayProps> = ({
               'cancerTypeDetailed',
           ];
 
-    const allFields: { label: string; value: string }[] = [];
+    const allFields: TooltipFieldRow[] = [];
+
+    // A pinned tooltip takes clicks, so its case ids become links to the
+    // patient and sample pages. The study comes from the point's own sample,
+    // which a map spanning several studies needs.
+    const caseHref = (field: string, value: string): string | undefined => {
+        if (!isPinned || !hoveredPoint.studyId) {
+            return undefined;
+        }
+        if (field === 'patientId') {
+            return getPatientViewUrl(hoveredPoint.studyId, value);
+        }
+        if (field === 'sampleId') {
+            return getSampleViewUrl(hoveredPoint.studyId, value);
+        }
+        return undefined;
+    };
 
     fixedFieldKeys.forEach(field => {
         const def = fieldLabelMap[field];
@@ -179,9 +241,16 @@ export const TooltipDisplay: React.FC<TooltipDisplayProps> = ({
         if (value !== '') {
             const label =
                 field === 'category' && colorByLabel ? colorByLabel : def.label;
-            allFields.push({ label, value });
+            allFields.push({ label, value, href: caseHref(field, value) });
         }
     });
+
+    if (isOutOfCohort && hoveredPoint.referenceLabel !== undefined) {
+        allFields.push({
+            label: `${colorByLabel || 'Category'} (reference map)`,
+            value: hoveredPoint.referenceLabel,
+        });
+    }
 
     // Order dynamically selected fields by type, not by selection order.
     const DYNAMIC_FIELD_PREFIX_ORDER = [
@@ -199,6 +268,15 @@ export const TooltipDisplay: React.FC<TooltipDisplayProps> = ({
         }
     );
 
+    // A pinned tooltip lets the user take added fields away again, so it
+    // keeps their rows even without a value, or there'd be nothing to remove.
+    const canRemoveFields = !!isPinned && !!onTooltipFieldsChange;
+    const removeField = (field: string) => {
+        const next = new Set(selectedTooltipFields);
+        next.delete(field);
+        onTooltipFieldsChange?.(next);
+    };
+
     orderedSelectedFields.forEach(field => {
         if (isOutOfCohort) return;
         if (FIXED_FIELD_KEYS.includes(field)) return;
@@ -209,23 +287,30 @@ export const TooltipDisplay: React.FC<TooltipDisplayProps> = ({
             embeddingType,
             valueMaps
         );
-        if (value !== '') {
+        if (value !== '' || canRemoveFields) {
             const label =
                 tooltipFieldOptions?.find(opt => opt.value === field)?.label ||
                 field;
-            allFields.push({ label, value });
+            allFields.push({
+                label,
+                value: value || 'NA',
+                addedField: canRemoveFields ? field : undefined,
+            });
         }
     });
 
     // Drop rows that duplicate an earlier one, e.g. "Category" renamed to
     // "Cancer Type Detailed" when that field is also selected separately.
-    const seen = new Set<string>();
+    // The row that stays takes over the dropped row's remove button.
+    const seen = new Map<string, TooltipFieldRow>();
     const fields = allFields.filter(f => {
         const key = `${f.label}|${f.value}`;
-        if (seen.has(key)) {
+        const kept = seen.get(key);
+        if (kept) {
+            kept.addedField = kept.addedField || f.addedField;
             return false;
         }
-        seen.add(key);
+        seen.set(key, f);
         return true;
     });
 
@@ -239,6 +324,7 @@ export const TooltipDisplay: React.FC<TooltipDisplayProps> = ({
 
     return (
         <div
+            data-test="embeddings-tooltip"
             style={{
                 position: 'absolute',
                 zIndex: 1,
@@ -297,9 +383,59 @@ export const TooltipDisplay: React.FC<TooltipDisplayProps> = ({
             )}
             {fields.map((field, i) => (
                 <div key={i}>
-                    <strong>{field.label}:</strong> {field.value}
+                    <strong>{field.label}:</strong>{' '}
+                    {field.href ? (
+                        <a
+                            data-test="embeddings-tooltip-case-link"
+                            href={field.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: '#80c7ff' }}
+                        >
+                            {field.value}
+                        </a>
+                    ) : (
+                        field.value
+                    )}
+                    {field.addedField && (
+                        <button
+                            data-test="embeddings-tooltip-remove-field"
+                            onClick={() => removeField(field.addedField!)}
+                            title={`Remove ${field.label} from the tooltip`}
+                            style={REMOVE_FIELD_BUTTON_STYLE}
+                        >
+                            ×
+                        </button>
+                    )}
                 </div>
             ))}
+            {onTooltipFieldsChange &&
+                tooltipFieldGroups &&
+                !isOutOfCohort &&
+                (isPinned ? (
+                    <div data-test="embeddings-tooltip-field-picker">
+                        <TooltipDropdown
+                            selectedFields={selectedTooltipFields || new Set()}
+                            onSelectionChange={onTooltipFieldsChange}
+                            options={tooltipFieldGroups}
+                            hideLabel
+                            menuPlacement="top"
+                            placeholder="Add a field..."
+                            selectStyles={FIELD_PICKER_STYLES}
+                        />
+                    </div>
+                ) : (
+                    <div
+                        style={{
+                            marginTop: '4px',
+                            color: 'rgba(255,255,255,0.6)',
+                            fontSize: '11px',
+                            fontStyle: 'italic',
+                        }}
+                    >
+                        Click the point to pin this tooltip
+                    </div>
+                ))}
         </div>
     );
 };

@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { GeneColoringSuggestions } from '../EmbeddingsPanelStore';
 import Select from 'react-select';
 import ColorSamplesByDropdown from 'shared/components/colorSamplesByDropdown/ColorSamplesByDropdown';
 import {
@@ -6,7 +7,8 @@ import {
     ColoringMenuOmnibarGroup,
 } from 'shared/components/plots/PlotsTabTypes';
 import { Gene, ClinicalAttribute } from 'cbioportal-ts-api-client';
-import { TooltipDropdown } from 'shared/components/embeddings/controls/TooltipDropdown';
+import { SelectionList } from 'shared/components/embeddings/controls/SelectionList';
+import { MapSelectionSummary } from 'shared/components/embeddings/state/MapSelection';
 
 export interface EmbeddingControlStackProps {
     // Map
@@ -16,15 +18,21 @@ export interface EmbeddingControlStackProps {
 
     // Gated while waiting on data to resolve a URL-driven selection, to
     // avoid flashing the wrong default.
-    showMapColorTooltipControls: boolean;
+    showMapColorControls: boolean;
     // False when EmbeddingsTab renders the Map dropdown itself instead
     // (single-panel, or multi-panel with Lock Map on). Defaults to true.
     showMapInControlStack?: boolean;
 
     // Color by
     genes: Gene[];
+    /** Reaching for the colour-by menu is what starts the gene list loading. */
+    onColorByReached?: () => void;
     clinicalAttributes: ClinicalAttribute[];
     additionalGroups?: ColoringMenuOmnibarGroup[];
+    /** Listed at the top of the colour-by menu in place of the full gene list. */
+    suggestedGenes?: GeneColoringSuggestions;
+    /** Listed first in the colour-by menu, ahead of every group. */
+    pinnedColoringOptions?: ColoringMenuOmnibarOption[];
     selectedColoringOption?: ColoringMenuOmnibarOption;
     isLoading: boolean;
     mutationDataExists: boolean;
@@ -33,21 +41,24 @@ export interface EmbeddingControlStackProps {
     mutationTypeEnabled: boolean;
     copyNumberEnabled: boolean;
     structuralVariantEnabled: boolean;
+    mrnaDataExists: boolean;
+    mrnaEnabled: boolean;
     onColoringSelectionChange: (option?: ColoringMenuOmnibarOption) => void;
     onMutationTypeToggle: (enabled: boolean) => void;
     onCopyNumberToggle: (enabled: boolean) => void;
     onStructuralVariantToggle: (enabled: boolean) => void;
+    onMrnaToggle: (enabled: boolean) => void;
 
-    // Tooltip fields
-    tooltipFieldGroups: {
-        label: string;
-        options: { value: string; label: string }[];
-    }[];
-    selectedTooltipFields: Set<string>;
-    onTooltipFieldsChange: (fields: Set<string>) => void;
+    // Selections, one per lasso.
+    selections: MapSelectionSummary[];
+    onRemoveSelection: (id: number) => void;
+    onRenameSelection: (id: number, name: string) => void;
+    onClearSelections: () => void;
+    onCompareSelections?: () => void;
+    isComparingSelections?: boolean;
+    selectionsEmptyHint?: string;
 
     // Pan/Select lives in EmbeddingsTab's top bar, not here.
-    onCenter: () => void;
     isLockedToPrimary: boolean;
     onToggleLockedToPrimary: () => void;
     isMapLocked: boolean;
@@ -73,7 +84,7 @@ const ROW_LABEL_STYLE: React.CSSProperties = {
     lineHeight: '12px',
 };
 
-// Bordered, compact react-select look shared by Map/Color by/Tooltip.
+// Bordered, compact react-select look shared by Map/Color by.
 const SELECT_STYLES = {
     control: (base: any) => ({
         ...base,
@@ -87,15 +98,25 @@ const SELECT_STYLES = {
     multiValue: (base: any) => ({ ...base, fontSize: '11px' }),
 };
 
+// Wider than its box, so the suggested-gene heading and long clinical
+// attribute names fit on one line; it overlays the map, which has room.
+const COLOR_BY_SELECT_STYLES = {
+    ...SELECT_STYLES,
+    menu: (base: any) => ({ ...SELECT_STYLES.menu(base), minWidth: '240px' }),
+};
+
 export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
     mapOptions,
     selectedMapOption,
     onMapChange,
-    showMapColorTooltipControls,
+    showMapColorControls,
     showMapInControlStack = true,
     genes,
+    onColorByReached,
     clinicalAttributes,
     additionalGroups,
+    suggestedGenes,
+    pinnedColoringOptions,
     selectedColoringOption,
     isLoading,
     mutationDataExists,
@@ -104,14 +125,20 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
     mutationTypeEnabled,
     copyNumberEnabled,
     structuralVariantEnabled,
+    mrnaDataExists,
+    mrnaEnabled,
     onColoringSelectionChange,
     onMutationTypeToggle,
     onCopyNumberToggle,
     onStructuralVariantToggle,
-    tooltipFieldGroups,
-    selectedTooltipFields,
-    onTooltipFieldsChange,
-    onCenter,
+    onMrnaToggle,
+    selections,
+    onRemoveSelection,
+    onRenameSelection,
+    onClearSelections,
+    onCompareSelections,
+    isComparingSelections,
+    selectionsEmptyHint,
     isLockedToPrimary,
     onToggleLockedToPrimary,
     isMapLocked,
@@ -120,8 +147,7 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
     panelCount,
     onSetPanelCount,
 }) => {
-    // Tooltip fields/panel count are shared, so only the first panel
-    // shows them.
+    // The panel count is shared, so only the first panel shows it.
     const isPrimaryPanel = panelIndex === 1;
 
     return (
@@ -134,7 +160,7 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
                 flexShrink: 0,
             }}
         >
-            {showMapColorTooltipControls && showMapInControlStack && (
+            {showMapColorControls && showMapInControlStack && (
                 <div style={{ width: '190px' }}>
                     <span style={ROW_LABEL_STYLE}>Map</span>
                     <Select
@@ -148,13 +174,19 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
                 </div>
             )}
 
-            {showMapColorTooltipControls && (
-                <div style={{ width: '190px' }}>
+            {showMapColorControls && (
+                <div
+                    style={{ width: '190px' }}
+                    onMouseEnter={onColorByReached}
+                    onFocusCapture={onColorByReached}
+                >
                     <span style={ROW_LABEL_STYLE}>Color by</span>
                     <ColorSamplesByDropdown
                         genes={genes}
                         clinicalAttributes={clinicalAttributes}
                         additionalGroups={additionalGroups}
+                        suggestedGenes={suggestedGenes}
+                        pinnedOptions={pinnedColoringOptions}
                         selectedOption={selectedColoringOption}
                         hasNoQueriedGenes={true}
                         isLoading={isLoading}
@@ -164,51 +196,29 @@ export const EmbeddingControlStack: React.FC<EmbeddingControlStackProps> = ({
                         mutationTypeEnabled={mutationTypeEnabled}
                         copyNumberEnabled={copyNumberEnabled}
                         structuralVariantEnabled={structuralVariantEnabled}
+                        mrnaDataExists={mrnaDataExists}
+                        mrnaEnabled={mrnaEnabled}
                         stacked
                         onSelectionChange={onColoringSelectionChange}
                         onMutationTypeToggle={onMutationTypeToggle}
                         onCopyNumberToggle={onCopyNumberToggle}
                         onStructuralVariantToggle={onStructuralVariantToggle}
+                        onMrnaToggle={onMrnaToggle}
                         hideLabel
-                        selectStyles={SELECT_STYLES}
+                        selectStyles={COLOR_BY_SELECT_STYLES}
                     />
                 </div>
             )}
 
-            {showMapColorTooltipControls && isPrimaryPanel && (
-                <div style={{ width: '190px' }}>
-                    <span style={ROW_LABEL_STYLE}>Tooltip</span>
-                    <TooltipDropdown
-                        selectedFields={selectedTooltipFields}
-                        onSelectionChange={onTooltipFieldsChange}
-                        options={tooltipFieldGroups}
-                        hideLabel
-                        selectStyles={SELECT_STYLES}
-                    />
-                </div>
-            )}
-
-            {isPrimaryPanel && (
-                <div>
-                    <span style={{ ...ROW_LABEL_STYLE, paddingLeft: '2px' }}>
-                        Viewport
-                    </span>
-                    <button
-                        onClick={onCenter}
-                        style={{
-                            ...BOX_STYLE,
-                            display: 'block',
-                            width: '100%',
-                            marginTop: '2px',
-                            padding: '4px 8px',
-                            fontSize: '11px',
-                            cursor: 'pointer',
-                        }}
-                    >
-                        Center
-                    </button>
-                </div>
-            )}
+            <SelectionList
+                selections={selections}
+                onRemove={onRemoveSelection}
+                onRename={onRenameSelection}
+                onClear={onClearSelections}
+                onCompare={onCompareSelections}
+                isComparing={isComparingSelections}
+                emptyHint={selectionsEmptyHint}
+            />
 
             {isPrimaryPanel && (
                 <div>

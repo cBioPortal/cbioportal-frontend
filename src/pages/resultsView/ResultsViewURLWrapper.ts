@@ -49,6 +49,7 @@ export enum ResultsViewURLQueryEnum {
     generic_assay_stacked_absolute_profiles = 'generic_assay_stacked_absolute_profiles',
     generic_assay_stacked_sortby = 'generic_assay_stacked_sortby',
     generic_assay_bar_profiles = 'generic_assay_bar_profiles',
+    generic_assay_track_settings = 'generic_assay_track_settings',
     show_samples = 'show_samples',
     enable_white_background_for_glyphs = 'enable_white_background_for_glyphs',
     heatmap_track_groups = 'heatmap_track_groups',
@@ -114,6 +115,7 @@ const shouldForceRemount: { [prop in keyof ResultsViewURLQuery]: boolean } = {
     generic_assay_stacked_absolute_profiles: false,
     generic_assay_stacked_sortby: false,
     generic_assay_bar_profiles: false,
+    generic_assay_track_settings: false,
     exclude_germline_mutations: false,
     hide_unprofiled_samples: false,
     patient_enrichments: false,
@@ -176,6 +178,7 @@ const propertiesMap = _.mapValues(
         generic_assay_stacked_absolute_profiles: { isSessionProp: false },
         generic_assay_stacked_sortby: { isSessionProp: false },
         generic_assay_bar_profiles: { isSessionProp: false },
+        generic_assay_track_settings: { isSessionProp: false },
         exclude_germline_mutations: { isSessionProp: false },
         hide_unprofiled_samples: { isSessionProp: false },
         patient_enrichments: { isSessionProp: false },
@@ -330,8 +333,10 @@ export default class ResultsViewURLWrapper
     }
 
     /**
-     * Retrieve user settings as stored in hash query param
-     * and remove query param from hash afterwards
+     * Retrieve user settings as stored in hash query param.
+     * The hash stays in the URL, because React can construct a page more
+     * than once before mounting it, and each construction must find the
+     * settings. clearBookmarkUserSettingsHash removes it once the page mounts.
      */
     private extractBookmarkUserSettings(routing: ExtendedRouterStore) {
         let hash = routing.location.hash;
@@ -339,13 +344,20 @@ export default class ResultsViewURLWrapper
             return;
         }
 
-        routing.location.hash = '';
-
         const params = parse(hash);
 
         let userSettingsJson = params[USER_SETTINGS_QUERY_PARAM];
         if (userSettingsJson) {
             this.userSettingsParam = JSON.parse(userSettingsJson as string);
+        }
+    }
+
+    /**
+     * Remove the bookmark user settings from the URL hash
+     */
+    public clearBookmarkUserSettingsHash() {
+        if (this.routing.location.hash) {
+            this.routing.location.hash = '';
         }
     }
 

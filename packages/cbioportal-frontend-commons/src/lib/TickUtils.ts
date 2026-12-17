@@ -2,6 +2,7 @@ import _ from 'lodash';
 import numeral from 'numeral';
 import { axisTickLabelStyles } from '../../src/theme/cBioPortalTheme';
 import { wrapText } from './TextTruncationUtils';
+import { formatValueTick } from './NumericTickFormatUtils';
 
 export function wrapTick(label: string, maxWidth: number): string[] {
     return wrapText(
@@ -48,6 +49,7 @@ export function getUniqueFormatLessThanThousands(values: number[]) {
     return getUniqueFormat(values, precision => `0.[${zeroes(precision)}]`);
 }
 
+// Label for one tick, given all the ticks on the axis (see formatValueTick).
 export function tickFormatNumeral(
     val: number,
     values: number[],
@@ -58,9 +60,5 @@ export function tickFormatNumeral(
         val = transform(val);
         values = values.map(transform);
     }
-    if (val >= 1000) {
-        return numeral(val).format(getUniqueFormatThousands(values));
-    } else {
-        return numeral(val).format(getUniqueFormatLessThanThousands(values));
-    }
+    return formatValueTick(val, undefined, values);
 }
