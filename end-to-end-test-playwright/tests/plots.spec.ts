@@ -2,8 +2,6 @@ import { test, expect } from '../fixtures';
 import { byTestHandle } from './helpers/common';
 
 /**
- * Port of end-to-end-test/remote/specs/core/plots.spec.js.
- *
  * DOM/logic tests for the results-view Plots tab: availability-alert
  * tooltip with correct sample counts across multiple studies, logscale
  * checkbox visibility per data type and for values that are already

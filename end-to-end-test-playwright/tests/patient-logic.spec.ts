@@ -2,12 +2,9 @@ import { test, expect, Page } from '../fixtures';
 import { byTestHandle } from './helpers/common';
 
 /**
- * DOM assertions on the patient page.
- *
- * The "patient page" tests are a port of
- * end-to-end-test/remote/specs/core/patient.logic.spec.js. The TMB-H
- * biomarker test from the wdio version is skipped upstream (study
- * `msk_impact_50k_2026` isn't on public portal yet), so we skip it here too.
+ * DOM assertions on the patient page. There's no TMB-H biomarker test
+ * yet, because its study `msk_impact_50k_2026` isn't on the public
+ * portal.
  *
  * The "patient view mRNA tab" tests check that the tab's log scale option is
  * offered for linear expression values, but not for values that are already
