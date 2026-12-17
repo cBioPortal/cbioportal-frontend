@@ -17,6 +17,8 @@ import { stubEmbeddingData } from './helpers/common';
  */
 
 const STUDY = 'msk_impact_50k_2026';
+// Has a sample in the stubbed map.
+const PATIENT = 'P-0000012';
 const LEGEND = '[data-test="embeddings-legend"]';
 const VIZ = '[data-test="embeddings-visualization"]';
 const LEGEND_ITEM = `${LEGEND} [data-test="embeddings-legend-item"]`;
@@ -31,6 +33,7 @@ const CLEAR_BUTTON = '[data-test="embeddings-clear-button"]';
 const MAKE_GLOBAL_BUTTON = '[data-test="embeddings-make-global-button"]';
 const FILTER_TOGGLE = '[data-test="embeddings-filter-toggle"]';
 const LOCK_MAP_BUTTON = '[data-test="embeddings-lock-map-button"]';
+const STUDY_VIEW_LINK = '[data-test="patient-similarity-map-study-view-link"]';
 const panelCountButton = (n: number) =>
     `[data-test="embeddings-panel-count-${n}"]`;
 
@@ -73,6 +76,17 @@ async function lassoLoop(page: Page) {
         const a = (i / 40) * 2 * Math.PI;
         return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
     });
+}
+
+async function drawLasso(page: Page) {
+    await page.locator(SELECT_BUTTON).click();
+    const loop = await lassoLoop(page);
+    await page.mouse.move(loop[0].x, loop[0].y);
+    await page.mouse.down();
+    for (const p of loop.slice(1)) {
+        await page.mouse.move(p.x, p.y);
+    }
+    await page.mouse.up();
 }
 
 async function expectOneSelection(page: Page) {
@@ -461,15 +475,25 @@ test.describe('embeddings tab interactions', () => {
             page,
         }) => {
             await gotoEmbeddings(page);
-            await page.locator(SELECT_BUTTON).click();
-            const loop = await lassoLoop(page);
-            await page.mouse.move(loop[0].x, loop[0].y);
-            await page.mouse.down();
-            for (const p of loop.slice(1)) {
-                await page.mouse.move(p.x, p.y);
-            }
-            await page.mouse.up();
+            await drawLasso(page);
             await expectOneSelection(page);
+        });
+
+        test('the patient view links to the selected samples, in Highlight and Filter mode', async ({
+            page,
+        }) => {
+            await page.goto(
+                `/patient/similarityMap?studyId=${STUDY}&caseId=${PATIENT}&featureFlags=EMBEDDINGS`
+            );
+            await expect(page.locator(LEGEND)).toBeVisible({ timeout: 60000 });
+            await drawLasso(page);
+            await expectOneSelection(page);
+            const link = page.locator(STUDY_VIEW_LINK);
+            await expect(link).toContainText(/Open [\d,]+ selected/);
+
+            await page.locator(FILTER_TOGGLE).click();
+            await expect(page.locator(STATUS_BAR)).toContainText('visible');
+            await expect(link).toContainText(/Open [\d,]+ selected/);
         });
 
         test.describe('on a touch screen', () => {
