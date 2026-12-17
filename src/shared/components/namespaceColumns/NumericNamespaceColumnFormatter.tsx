@@ -15,14 +15,14 @@ export default class NumericNamespaceColumnFormatter {
         namespaceName: any,
         namespaceColumnName: any
     ): number | null {
-        if (data && data.length > 0) {
-            const namespaces = data[0].namespaceColumns;
-            const namespace = _.get(namespaces, namespaceName, undefined);
-            return namespace
-                ? _.get(namespace, namespaceColumnName, null)
-                : null;
+        if (_.isEmpty(data)) {
+            return null;
         }
-        return null;
+        return _.get(
+            data[0].namespaceColumns,
+            [namespaceName, namespaceColumnName],
+            null
+        );
     }
 
     public static sortValue(
@@ -47,7 +47,7 @@ export default class NumericNamespaceColumnFormatter {
             namespaceName,
             namespaceColumnName
         );
-        return value !== null && value !== undefined ? value.toString() : '';
+        return _.isNil(value) ? '' : value.toString();
     }
 
     public static renderFunction(
