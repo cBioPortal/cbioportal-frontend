@@ -26,8 +26,7 @@ import ComparisonStore, {
 } from '../../shared/lib/comparison/ComparisonStore';
 import {
     generateSurvivalPlotTitleFromDisplayName,
-    getMedian,
-    getSurvivalSummaries,
+    getMedianOfPatients,
     SURVIVAL_PLOT_X_LABEL_WITH_EVENT_TOOLTIP,
     SURVIVAL_PLOT_X_LABEL_WITHOUT_EVENT_TOOLTIP,
     SURVIVAL_PLOT_Y_LABEL_TOOLTIP,
@@ -428,16 +427,7 @@ export default class Survival extends React.Component<ISurvivalProps, {}> {
                         ),
                         medianPerGroup: _.mapValues(
                             patientSurvivalsPerGroup,
-                            survivals => {
-                                const sorted = _.sortBy(
-                                    survivals,
-                                    s => s.months
-                                );
-                                return getMedian(
-                                    sorted,
-                                    getSurvivalSummaries(sorted)
-                                );
-                            }
+                            getMedianOfPatients
                         ),
                         pValue: pValues[prefix],
                         qValue: qValues[prefix],

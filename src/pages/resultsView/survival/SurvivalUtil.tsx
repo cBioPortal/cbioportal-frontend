@@ -739,6 +739,14 @@ export function calculateNumberOfPatients(
     );
 }
 
+/**
+ * The median survival of patients in any order. It is the same as the one in the survival chart.
+ */
+export function getMedianOfPatients(patientSurvivals: PatientSurvival[]) {
+    const sorted = sortPatientSurvivals(patientSurvivals);
+    return getMedian(sorted, getSurvivalSummaries(sorted));
+}
+
 export function calculateLabelWidth(
     text: number,
     fontFamily: string,
