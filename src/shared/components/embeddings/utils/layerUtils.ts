@@ -10,10 +10,9 @@ const REFERENCE_POINT_ALPHA = 140;
 /** A point's radius in data units, before `radiusScale`. */
 export const POINT_RADIUS_DATA_UNITS = 0.03;
 
-// Points of a sample-level map carry no patientId, so selection is tracked by
-// whichever id the point has.
-function pointKey(d: EmbeddingPoint): string | undefined {
-    return d.patientId || d.sampleId;
+// Local selections track sampleId when present so multi-sample patients stay sample-specific.
+function localPointKey(d: EmbeddingPoint): string | undefined {
+    return d.sampleId || d.patientId;
 }
 
 /**
@@ -29,8 +28,15 @@ export function createScatterplotLayer(
     contextPointBoost: number = 1
 ) {
     // Convert to Sets for O(1) lookup performance (computed once per layer creation)
-    const localSelectedSet = new Set(selectedPoints.map(pointKey));
+    const localSelectedSet = new Set(selectedPoints.map(localPointKey));
     const externalSelectedSet = new Set(selectedPatientIds);
+    const isPointSelected = (d: EmbeddingPoint): boolean => {
+        const localKey = localPointKey(d);
+        return (
+            (!!localKey && localSelectedSet.has(localKey)) ||
+            (!!d.patientId && externalSelectedSet.has(d.patientId))
+        );
+    };
     const hasAnySelection =
         selectedPoints.length > 0 || selectedPatientIds.length > 0;
     const contextPointRadius = 0.003 * contextPointBoost;
@@ -51,10 +57,7 @@ export function createScatterplotLayer(
                 return 0.018;
             }
 
-            const key = pointKey(d);
-            const isSelected =
-                !!key &&
-                (localSelectedSet.has(key) || externalSelectedSet.has(key));
+            const isSelected = isPointSelected(d);
             return isSelected ? 0.05 : POINT_RADIUS_DATA_UNITS;
         },
         getFillColor: (d: EmbeddingPoint) => {
@@ -76,10 +79,7 @@ export function createScatterplotLayer(
                 return [rgb[0], rgb[1], rgb[2], 110];
             }
 
-            const key = pointKey(d);
-            const isSelected =
-                !!key &&
-                (localSelectedSet.has(key) || externalSelectedSet.has(key));
+            const isSelected = isPointSelected(d);
 
             // If there's an active selection and this point is not selected, make it light gray
             if (hasAnySelection && !isSelected) {
@@ -105,10 +105,7 @@ export function createScatterplotLayer(
                 return colorToRgb(color);
             }
 
-            const key = pointKey(d);
-            const isSelected =
-                !!key &&
-                (localSelectedSet.has(key) || externalSelectedSet.has(key));
+            const isSelected = isPointSelected(d);
 
             // If there's an active selection and this point is not selected, make it light gray
             if (hasAnySelection && !isSelected) {
@@ -126,10 +123,7 @@ export function createScatterplotLayer(
             return colorToRgb(color);
         },
         getLineWidth: (d: EmbeddingPoint) => {
-            const key = pointKey(d);
-            const isSelected =
-                !!key &&
-                (localSelectedSet.has(key) || externalSelectedSet.has(key));
+            const isSelected = isPointSelected(d);
 
             if (isSelected) {
                 return 0.01; // Thicker border for selected points

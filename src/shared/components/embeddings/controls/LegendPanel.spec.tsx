@@ -222,4 +222,40 @@ describe('LegendPanel', () => {
             wrapper.find('input[data-test="embeddings-legend-search"]').exists()
         );
     });
+
+    it('shows the attribute label instead of No data when missing values are the majority', () => {
+        const wrapper = mount(
+            <LegendPanel
+                {...makeProps({
+                    isNumericAttribute: true,
+                    numericalValueRange: [0, 100],
+                    numericalValueToColor: () => '#ff0000',
+                    categoryCounts: new Map([
+                        ['No data', 80],
+                        ['Current Age', 20],
+                    ]),
+                    categoryColors: new Map([
+                        [
+                            'No data',
+                            {
+                                fillColor: '#bebebe',
+                                strokeColor: '#bebebe',
+                                hasStroke: false,
+                            },
+                        ],
+                        [
+                            'Current Age',
+                            {
+                                fillColor: '#ff0000',
+                                strokeColor: '#ff0000',
+                                hasStroke: false,
+                            },
+                        ],
+                    ]),
+                })}
+            />
+        );
+        assert.include(wrapper.text(), 'Current Age');
+        assert.notInclude(wrapper.text(), 'No data');
+    });
 });

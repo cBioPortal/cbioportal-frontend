@@ -496,6 +496,36 @@ test.describe('embeddings tab interactions', () => {
             await expect(link).toContainText(/Open [\d,]+ selected/);
         });
 
+        test('the patient view links to the samples selected in another panel', async ({
+            page,
+        }) => {
+            await page.goto(
+                `/patient/similarityMap?studyId=${STUDY}&caseId=${PATIENT}&featureFlags=EMBEDDINGS`
+            );
+            await expect(page.locator(LEGEND)).toBeVisible({ timeout: 60000 });
+            await page.locator(panelCountButton(2)).click();
+            await expect(page.locator(`${VIZ} canvas`)).toHaveCount(2, {
+                timeout: 30000,
+            });
+            const row = page
+                .locator(LEGEND)
+                .nth(1)
+                .locator('[data-test="embeddings-legend-item"]')
+                .first();
+            await row.hover({ timeout: 30000 });
+            await row.locator(LEGEND_SELECT_BUTTON).click();
+            await expect(page.locator(STATUS_BAR)).toContainText(
+                /Selection active/
+            );
+
+            const status = await page.locator(STATUS_BAR).innerText();
+            const [, selected, total] = status.match(/([\d,]+) \/ ([\d,]+)/)!;
+            expect(selected).not.toBe(total);
+            await expect(page.locator(STUDY_VIEW_LINK)).toContainText(
+                `Open ${selected} selected`
+            );
+        });
+
         test.describe('on a touch screen', () => {
             test.use({ hasTouch: true });
 

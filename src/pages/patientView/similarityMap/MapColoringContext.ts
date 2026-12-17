@@ -127,13 +127,33 @@ export class MapColoringContext
         return this.getStudyIds();
     }
 
-    // The gene the map is coloured by. The store fetches and annotates
-    // exactly these, so setting it is what makes driver calls appear.
+    // Genes requested by each panel/tooltip; their union feeds the alteration preloads.
+    private readonly coloringGenesByKey = new Map<string, Gene[]>();
     @observable.ref private coloringGenes: Gene[] = [];
 
     @action.bound
-    setColoringGenes(genes: Gene[]) {
-        this.coloringGenes = genes;
+    setColoringGenes(genes: Gene[], sourceKey: string = 'default') {
+        if (genes.length === 0) {
+            this.coloringGenesByKey.delete(sourceKey);
+        } else {
+            this.coloringGenesByKey.set(sourceKey, genes);
+        }
+        const byId = new Map<number, Gene>();
+        this.coloringGenesByKey.forEach(list => {
+            list.forEach(gene => byId.set(gene.entrezGeneId, gene));
+        });
+        const next = Array.from(byId.values()).sort(
+            (a, b) => a.entrezGeneId - b.entrezGeneId
+        );
+        if (
+            next.length === this.coloringGenes.length &&
+            next.every(
+                (g, i) => g.entrezGeneId === this.coloringGenes[i].entrezGeneId
+            )
+        ) {
+            return;
+        }
+        this.coloringGenes = next;
     }
 
     readonly plotsSelectedGenes = remoteData<Gene[]>({

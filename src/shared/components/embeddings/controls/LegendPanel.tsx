@@ -906,7 +906,10 @@ export const LegendPanel: React.FC<LegendPanelProps> = ({
                     {renderGradientLegend(
                         numericalValueRange,
                         numericalValueToColor,
-                        biologicalEntries[0][0], // Use the first entry's display label (e.g., "Current Age")
+                        // Prefer the attribute label over "No data" when missing values are the majority.
+                        biologicalEntries.find(
+                            ([label]) => label !== 'No data'
+                        )?.[0] || biologicalEntries[0][0],
                         autoNumericalValueRange,
                         gradientOverride,
                         onGradientOverrideChange,

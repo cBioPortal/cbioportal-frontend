@@ -134,6 +134,7 @@ export const SelectionList: React.FC<SelectionListProps> = ({
                                     if (e.key === 'Enter') {
                                         commit();
                                     } else if (e.key === 'Escape') {
+                                        e.preventDefault();
                                         setEditingId(null);
                                     }
                                 }}

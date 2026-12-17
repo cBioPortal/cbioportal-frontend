@@ -47,6 +47,8 @@ export class EmbeddingDeckGLVisualization extends React.Component<
 > {
     private containerRef = React.createRef<HTMLDivElement>();
     private deckRef = React.createRef<DeckGL>();
+    private measureTimeoutId?: ReturnType<typeof setTimeout>;
+    private resizeObserver?: ResizeObserver;
     // Memoized so DeckGL sees a stable view identity across renders,
     // recreated only when isSelecting flips.
     private cachedView?: OrthographicView;
@@ -77,6 +79,13 @@ export class EmbeddingDeckGLVisualization extends React.Component<
         this.measureContainer();
         window.addEventListener('resize', this.measureContainer);
         window.addEventListener('keydown', this.handleKeyDown);
+        if (
+            typeof ResizeObserver !== 'undefined' &&
+            this.containerRef.current
+        ) {
+            this.resizeObserver = new ResizeObserver(this.measureContainer);
+            this.resizeObserver.observe(this.containerRef.current);
+        }
     }
 
     componentDidUpdate(prevProps: EmbeddingVisualizationProps) {
@@ -88,6 +97,14 @@ export class EmbeddingDeckGLVisualization extends React.Component<
             this.state.selectedPoints.length > 0
         ) {
             this.setState({ selectedPoints: [] });
+        }
+
+        // Switching to pan mode from the parent cancels any in-progress lasso so the controller re-enables.
+        if (
+            this.selectionMode === 'none' &&
+            (this.state.isSelecting || this.state.selectionPath.length > 0)
+        ) {
+            this.setState({ isSelecting: false, selectionPath: [] });
         }
 
         // actualHeight drives the container's own height, so measuring it
@@ -104,17 +121,27 @@ export class EmbeddingDeckGLVisualization extends React.Component<
             this.measureContainer();
         }
 
-        // Remeasure after tab switches, where the container may have
-        // been hidden (width=0) during the update.
-        setTimeout(() => {
-            this.measureContainer();
-        }, 0);
+        // Remeasure after prop-driven updates such as tab switches where width was 0.
+        if (prevProps !== this.props) {
+            if (this.measureTimeoutId !== undefined) {
+                clearTimeout(this.measureTimeoutId);
+            }
+            this.measureTimeoutId = setTimeout(() => {
+                this.measureTimeoutId = undefined;
+                this.measureContainer();
+            }, 0);
+        }
     }
 
     componentWillUnmount() {
         window.removeEventListener('resize', this.measureContainer);
         window.removeEventListener('keydown', this.handleKeyDown);
         window.removeEventListener('mouseup', this.endMiddlePan);
+        if (this.measureTimeoutId !== undefined) {
+            clearTimeout(this.measureTimeoutId);
+            this.measureTimeoutId = undefined;
+        }
+        this.resizeObserver?.disconnect();
     }
 
     // On the window, since the button can be released outside the map.
@@ -130,14 +157,19 @@ export class EmbeddingDeckGLVisualization extends React.Component<
         if (this.containerRef.current) {
             const rect = this.containerRef.current.getBoundingClientRect();
             const newWidth = rect.width;
-            const newHeight = rect.height || this.props.height || 600;
+            // Controlled height comes from props so subpixel layout rounding does not feed back into state.
+            const newHeight =
+                this.props.height !== undefined
+                    ? this.props.height
+                    : rect.height || 600;
 
+            const nextWidth = newWidth > 0 ? newWidth : this.state.actualWidth;
             if (
-                newWidth !== this.state.actualWidth ||
+                nextWidth !== this.state.actualWidth ||
                 newHeight !== this.state.actualHeight
             ) {
                 this.setState({
-                    actualWidth: newWidth,
+                    actualWidth: nextWidth,
                     actualHeight: newHeight,
                 });
             }
@@ -430,6 +462,8 @@ export class EmbeddingDeckGLVisualization extends React.Component<
         // pans in Select mode too.
         if (event.button !== 0 || !event.isPrimary) return;
 
+        // Capture the pointer so releasing outside the plot still finishes the lasso.
+        event.currentTarget.setPointerCapture?.(event.pointerId);
         const rect = event.currentTarget.getBoundingClientRect();
         const x = event.clientX - rect.left;
         const y = event.clientY - rect.top;
@@ -468,6 +502,9 @@ export class EmbeddingDeckGLVisualization extends React.Component<
         if (!this.state.isSelecting || this.selectionMode === 'none') return;
         if (!event.isPrimary) return;
 
+        if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+        }
         this.performLassoSelection();
 
         // Select stays armed: each draw adds a selection of its own, and
@@ -478,8 +515,11 @@ export class EmbeddingDeckGLVisualization extends React.Component<
         });
     };
 
-    private handlePointerCancel = () => {
+    private handlePointerCancel = (event: React.PointerEvent) => {
         if (!this.state.isSelecting) return;
+        if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+        }
         this.setState({ isSelecting: false, selectionPath: [] });
     };
 
@@ -611,7 +651,10 @@ export class EmbeddingDeckGLVisualization extends React.Component<
                 ).values()
             );
 
-            this.setState({ selectedPoints: uniquePoints });
+            // Only keep local selectedPoints when selections are uncontrolled; controlled callers style via data.
+            if (this.props.selectionCount === undefined) {
+                this.setState({ selectedPoints: uniquePoints });
+            }
 
             // Notify parent component of selection
             if (this.props.onPointSelection && uniquePoints.length > 0) {
@@ -755,6 +798,10 @@ export class EmbeddingDeckGLVisualization extends React.Component<
         );
     }
 
+    private stopPointerPropagation = (event: React.PointerEvent) => {
+        event.stopPropagation();
+    };
+
     render() {
         const { actualWidth, actualHeight } = this.state;
 
@@ -822,8 +869,11 @@ export class EmbeddingDeckGLVisualization extends React.Component<
                             )}
                         </div>
                     )}
-                    {this.renderTooltip()}
+                    <div onPointerDown={this.stopPointerPropagation}>
+                        {this.renderTooltip()}
+                    </div>
                     <div
+                        onPointerDown={this.stopPointerPropagation}
                         style={{
                             position: 'absolute',
                             top: '10px',
@@ -837,6 +887,7 @@ export class EmbeddingDeckGLVisualization extends React.Component<
                         (which can grow wide with long category names) draws
                         on top if the two ever overlap at narrow widths. */}
                     <div
+                        onPointerDown={this.stopPointerPropagation}
                         style={{
                             position: 'absolute',
                             top: '10px',

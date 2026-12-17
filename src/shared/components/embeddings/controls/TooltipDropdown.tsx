@@ -33,18 +33,22 @@ export class TooltipDropdown extends React.Component<TooltipDropDownProps> {
         return 0;
     }
 
+    private getDefaultOptions(): TooltipFieldItem[] {
+        return this.props.options.map(item =>
+            'options' in item
+                ? {
+                      ...item,
+                      options: item.options.slice(0, MAX_OPTIONS_PER_GROUP),
+                  }
+                : item
+        );
+    }
+
     private loadOptions = async (
         inputValue: string
     ): Promise<TooltipFieldItem[]> => {
         if (!inputValue) {
-            return this.props.options.map(item =>
-                'options' in item
-                    ? {
-                          ...item,
-                          options: item.options.slice(0, MAX_OPTIONS_PER_GROUP),
-                      }
-                    : item
-            );
+            return this.getDefaultOptions();
         }
 
         const filteredGroups: TooltipFieldItem[] = [];
@@ -103,8 +107,7 @@ export class TooltipDropdown extends React.Component<TooltipDropDownProps> {
                     aria-label="Tooltip fields"
                     name="tooltip-fields-select"
                     loadOptions={this.loadOptions}
-                    defaultOptions={true}
-                    cacheOptions={true}
+                    defaultOptions={this.getDefaultOptions()}
                     loadingMessage={() => 'Searching...'}
                     menuPlacement={this.props.menuPlacement}
                     placeholder={this.props.placeholder}
