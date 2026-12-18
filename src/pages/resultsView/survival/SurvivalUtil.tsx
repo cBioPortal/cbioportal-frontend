@@ -300,6 +300,14 @@ export function isNullSurvivalClinicalDataValue(value: string) {
     return survivalClinicalDataNullValueSet.has(value.trim().toLowerCase());
 }
 
+// An estimate is a product of fractions, so one that is exactly 0.5 can end up slightly
+// above it. R's survfit uses a tolerance for the same reason.
+const SURVIVAL_ESTIMATE_TOLERANCE = 1e-9;
+
+function hasReachedMedian(survivalEstimate: number): boolean {
+    return survivalEstimate <= 0.5 + SURVIVAL_ESTIMATE_TOLERANCE;
+}
+
 export function getMedian(
     patientSurvivals: PatientSurvival[],
     survivalSummaries: SurvivalSummary[]
@@ -311,21 +319,21 @@ export function getMedian(
     for (let i = 0; i < survivalSummaries.length; i++) {
         if (
             median === undefined &&
-            survivalSummaries[i].survivalFunctionEstimate <= 0.5
+            hasReachedMedian(survivalSummaries[i].survivalFunctionEstimate)
         ) {
             median = patientSurvivals[i].months.toFixed(2);
         }
         if (
             lowerControlLimit === undefined &&
             survivalSummaries[i].low95ConfidenceInterval &&
-            survivalSummaries[i].low95ConfidenceInterval! <= 0.5
+            hasReachedMedian(survivalSummaries[i].low95ConfidenceInterval!)
         ) {
             lowerControlLimit = patientSurvivals[i].months.toFixed(2);
         }
         if (
             upperControlLimit === undefined &&
             survivalSummaries[i].high95ConfidenceInterval &&
-            survivalSummaries[i].high95ConfidenceInterval! <= 0.5
+            hasReachedMedian(survivalSummaries[i].high95ConfidenceInterval!)
         ) {
             upperControlLimit = patientSurvivals[i].months.toFixed(2);
         }
