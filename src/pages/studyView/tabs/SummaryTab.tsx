@@ -45,6 +45,7 @@ import {
     getPatientTreatmentDownloadData,
     getSampleTreatmentDownloadData,
 } from '../StudyViewUtils';
+import { MultiSelectionTableRow } from '../table/MultiSelectionTable';
 import { DataType } from 'cbioportal-frontend-commons';
 import DelayedRender from 'shared/components/DelayedRender';
 import { getRemoteDataGroupStatus } from 'cbioportal-utils';
@@ -500,9 +501,9 @@ export class StudySummaryTab extends React.Component<
                     ChartTypeEnum.MUTATED_GENES_TABLE,
                     props.title
                 ),
-                getData: () =>
+                getData: (_type?: DataType, rows?: MultiSelectionTableRow[]) =>
                     getMutatedGenesDownloadData(
-                        this.store.mutatedGeneTableRowData,
+                        rows ?? this.store.mutatedGeneTableRowData.result,
                         this.store.oncokbCancerGeneFilterEnabled
                     ),
                 genePanelCache: this.store.genePanelCache,
@@ -531,9 +532,9 @@ export class StudySummaryTab extends React.Component<
                 onResetSelection: this.handlers.onSetNamespaceDataValues,
                 id: 'variant-annotations-table',
                 title: chartMeta.displayName,
-                getData: () =>
+                getData: (_type?: DataType, rows?: MultiSelectionTableRow[]) =>
                     getVariantAnnotationTypesDownloadData(
-                        this.store.getVariantAnnotationChartData(chartMeta)
+                        rows ?? this.store.getVariantAnnotationChartData(chartMeta).result
                     ),
                 downloadTypes: ['Data'],
             }),
@@ -549,9 +550,9 @@ export class StudySummaryTab extends React.Component<
                     ChartTypeEnum.MUTATION_TYPE_COUNTS_TABLE,
                     props.title
                 ),
-                getData: () =>
+                getData: (_type?: DataType, rows?: MultiSelectionTableRow[]) =>
                     getMutationTypesDownloadData(
-                        this.store.getMutationTypeChartDataCount(chartMeta)
+                        rows ?? this.store.getMutationTypeChartDataCount(chartMeta).result
                     ),
                 downloadTypes: ['Data'],
                 onChangeCancerGeneFilter: this.store
@@ -571,9 +572,9 @@ export class StudySummaryTab extends React.Component<
                     ChartTypeEnum.STRUCTURAL_VARIANT_GENES_TABLE,
                     props.title
                 ),
-                getData: () =>
+                getData: (_type?: DataType, rows?: MultiSelectionTableRow[]) =>
                     getStructuralVariantGenesDownloadData(
-                        this.store.structuralVariantGeneTableRowData,
+                        rows ?? this.store.structuralVariantGeneTableRowData.result,
                         this.store.oncokbCancerGeneFilterEnabled
                     ),
                 genePanelCache: this.store.genePanelCache,
@@ -607,7 +608,7 @@ export class StudySummaryTab extends React.Component<
                 ),
                 getData: () =>
                     getStructuralVariantGenesDownloadData(
-                        this.store.structuralVariantTableRowData,
+                        this.store.structuralVariantTableRowData.result,
                         this.store.oncokbCancerGeneFilterEnabled
                     ),
                 genePanelCache: this.store.genePanelCache,
@@ -637,9 +638,9 @@ export class StudySummaryTab extends React.Component<
                     ChartTypeEnum.CNA_GENES_TABLE,
                     props.title
                 ),
-                getData: () =>
+                getData: (_type?: DataType, rows?: MultiSelectionTableRow[]) =>
                     getGenesCNADownloadData(
-                        this.store.cnaGeneTableRowData,
+                        rows ?? this.store.cnaGeneTableRowData.result,
                         this.store.oncokbCancerGeneFilterEnabled
                     ),
                 genePanelCache: this.store.genePanelCache,

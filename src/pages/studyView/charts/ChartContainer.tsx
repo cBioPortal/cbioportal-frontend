@@ -52,6 +52,7 @@ import WindowStore from 'shared/components/window/WindowStore';
 import { ISurvivalDescription } from 'pages/resultsView/survival/SurvivalDescriptionTable';
 import {
     MultiSelectionTable,
+    MultiSelectionTableRow,
     MultiSelectionTableColumn,
     MultiSelectionTableColumnKey,
 } from 'pages/studyView/table/MultiSelectionTable';
@@ -139,9 +140,10 @@ export interface IChartContainerProps {
     setComparisonConfirmationModal: StudyViewPageStore['setComparisonConfirmationModal'];
     onValueSelection?: any;
     onDataBinSelection?: any;
-    getData?:
-        | ((dataType?: DataType) => Promise<string | null>)
-        | ((dataType?: DataType) => string);
+    getData?: (
+        dataType?: DataType,
+        rows?: MultiSelectionTableRow[]
+    ) => Promise<string | null> | string;
     downloadTypes?: DownloadControlsButton[];
     onResetSelection?: any;
     onDeleteChart: (chartMeta: ChartMeta) => void;
@@ -207,6 +209,7 @@ export class ChartContainer extends React.Component<IChartContainerProps, {}> {
 
     private handlers: any;
     private plot: AbstractChart;
+    private multiSelectionTable = React.createRef<MultiSelectionTable>();
     private genericAssayFrequencyTableRef: GenericAssayFrequencyTable | null = null;
 
     private mouseLeaveTimeout: any;
@@ -352,7 +355,10 @@ export class ChartContainer extends React.Component<IChartContainerProps, {}> {
             );
         }
 
-        const downloadData = this.props.getData?.(dataType);
+        const downloadData = this.props.getData?.(
+            dataType,
+            this.multiSelectionTable.current?.getDownloadRowsData()
+        );
         if (downloadData === undefined || downloadData === null) {
             return null;
         }
@@ -752,6 +758,7 @@ export class ChartContainer extends React.Component<IChartContainerProps, {}> {
                     }
                     return (
                         <MultiSelectionTable
+                            ref={this.multiSelectionTable}
                             tableType={FreqColumnTypeEnum.MUTATION}
                             promise={this.props.promise}
                             width={getWidthByDimension(
@@ -848,6 +855,7 @@ export class ChartContainer extends React.Component<IChartContainerProps, {}> {
 
                     return (
                         <MultiSelectionTable
+                            ref={this.multiSelectionTable}
                             tableType={FreqColumnTypeEnum.MUTATION}
                             promise={this.props.promise}
                             width={getWidthByDimension(
@@ -914,6 +922,7 @@ export class ChartContainer extends React.Component<IChartContainerProps, {}> {
                     }
                     return (
                         <MultiSelectionTable
+                            ref={this.multiSelectionTable}
                             tableType={FreqColumnTypeEnum.STRUCTURAL_VARIANT}
                             promise={this.props.promise}
                             width={getWidthByDimension(
@@ -1113,6 +1122,7 @@ export class ChartContainer extends React.Component<IChartContainerProps, {}> {
                     }
                     return (
                         <MultiSelectionTable
+                            ref={this.multiSelectionTable}
                             tableType={FreqColumnTypeEnum.CNA}
                             promise={this.props.promise}
                             width={getWidthByDimension(
@@ -1201,6 +1211,7 @@ export class ChartContainer extends React.Component<IChartContainerProps, {}> {
             case ChartTypeEnum.VARIANT_ANNOTATIONS_TABLE: {
                 return () => (
                     <MultiSelectionTable
+                        ref={this.multiSelectionTable}
                         tableType={FreqColumnTypeEnum.VA}
                         promise={this.props.promise}
                         width={getWidthByDimension(

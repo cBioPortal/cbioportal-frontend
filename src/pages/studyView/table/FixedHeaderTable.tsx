@@ -22,7 +22,10 @@ import { If } from 'react-if';
 import autobind from 'autobind-decorator';
 import { inputBoxChangeTimeoutEvent } from '../../../shared/lib/EventUtils';
 import { DefaultTooltip } from 'cbioportal-frontend-commons';
-import { SimpleGetterLazyMobXTableApplicationDataStore } from 'shared/lib/ILazyMobXTableApplicationDataStore';
+import {
+    getSortedData,
+    SimpleGetterLazyMobXTableApplicationDataStore,
+} from 'shared/lib/ILazyMobXTableApplicationDataStore';
 import { SelectionOperatorEnum } from '../TableUtils';
 import { MenuItem } from 'react-bootstrap';
 import classNames from 'classnames';
@@ -199,6 +202,20 @@ export default class FixedHeaderTable<T> extends React.Component<
                 index % 2 === 0 ? styles.evenRow : styles.oddRow
             );
         }
+    }
+
+    // Sort the complete export, including rows hidden by the table's filters.
+    public getDownloadRowsData(rows: T[]): T[] {
+        const pinned = this.props.fixedTopRowsData || [];
+        const { sortMetric, sortAscending } = this._store.dataStore;
+        return [
+            ...pinned,
+            ...getSortedData(
+                _.difference(rows, pinned),
+                sortMetric,
+                sortAscending
+            ),
+        ];
     }
 
     @autobind
