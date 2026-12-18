@@ -28,7 +28,7 @@ import {
 } from 'cbioportal-frontend-commons';
 import client from 'shared/api/cbioportalClientInstance';
 import LoadingIndicator from 'shared/components/loadingIndicator/LoadingIndicator';
-import { toConditionalPrecision } from 'shared/lib/NumberUtils';
+import { toConditionalPrecisionWithMinimumString } from 'shared/lib/FormatUtils';
 import { getSampleViewUrl } from 'shared/api/urls';
 import classNames from 'classnames';
 import { getGeneSummary } from '../querySummary/QuerySummaryUtils';
@@ -397,10 +397,11 @@ export default class ExpressionEnrichmentsBoxPlot extends React.Component<
                         compressXAxis
                         legendData={[
                             {
-                                name: `p-Value: ${toConditionalPrecision(
+                                name: `p-Value: ${toConditionalPrecisionWithMinimumString(
                                     this.props.selectedRow.pValue,
                                     3,
-                                    0.01
+                                    0.01,
+                                    -10
                                 )}`,
                                 symbol: {
                                     fill: 'none',
@@ -408,10 +409,11 @@ export default class ExpressionEnrichmentsBoxPlot extends React.Component<
                                 },
                             },
                             {
-                                name: `q-Value: ${toConditionalPrecision(
+                                name: `q-Value: ${toConditionalPrecisionWithMinimumString(
                                     this.props.selectedRow.qValue,
                                     3,
-                                    0.01
+                                    0.01,
+                                    -10
                                 )}`,
                                 symbol: {
                                     fill: 'none',
