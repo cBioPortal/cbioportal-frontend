@@ -68,6 +68,21 @@ describe('WSI viewer runtime', () => {
         window.history.replaceState(null, '', '/');
     });
 
+    it('carries the image notice, trimmed, and drops a blank one', () => {
+        configureWsiViewerRuntime({
+            buildApiUrl: path => path,
+            imageNotice: '  Images for MSK investigators only.  ',
+        });
+        expect(getWsiViewerRuntime().imageNotice).toBe(
+            'Images for MSK investigators only.'
+        );
+        configureWsiViewerRuntime({
+            buildApiUrl: path => path,
+            imageNotice: '  ',
+        });
+        expect(getWsiViewerRuntime().imageNotice).toBeUndefined();
+    });
+
     it('defaults to the #wsi: hash and requires a configured API URL builder', () => {
         const runtime = getWsiViewerRuntime();
 

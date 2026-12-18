@@ -16,6 +16,8 @@ export interface TooltipDropDownProps {
     // own caption.
     hideLabel?: boolean;
     selectStyles?: { [key: string]: (base: any, state: any) => any };
+    menuPlacement?: 'auto' | 'bottom' | 'top';
+    placeholder?: string;
 }
 
 export class TooltipDropdown extends React.Component<TooltipDropDownProps> {
@@ -69,22 +71,19 @@ export class TooltipDropdown extends React.Component<TooltipDropDownProps> {
         return filteredGroups;
     };
 
-    private handleSelectionChange = (selected: TooltipFieldOption[] | null) => {
-        const newSelectedFields = new Set(
-            (selected || []).map(option => option.value)
-        );
-        this.props.onSelectionChange(newSelectedFields);
+    // Picking a field adds it to the tooltip; the picker then clears for
+    // the next one. Added fields are removed from the tooltip rows.
+    private handleFieldPicked = (picked: TooltipFieldOption | null) => {
+        if (!picked) return;
+        const next = new Set(this.props.selectedFields);
+        next.add(picked.value);
+        this.props.onSelectionChange(next);
     };
 
-    render() {
-        const flatOptions = this.props.options.reduce<TooltipFieldOption[]>(
-            (acc, opt) => acc.concat('options' in opt ? opt.options : opt),
-            []
-        );
-        const selectedOptions = flatOptions.filter(opt =>
-            this.props.selectedFields.has(opt.value)
-        );
+    private isNotYetAdded = (option: { value: string }) =>
+        !this.props.selectedFields.has(option.value);
 
+    render() {
         return (
             <div style={{ display: 'flex', alignItems: 'center' }}>
                 {!this.props.hideLabel && (
@@ -103,15 +102,15 @@ export class TooltipDropdown extends React.Component<TooltipDropDownProps> {
                     inputId="tooltip-fields-select"
                     aria-label="Tooltip fields"
                     name="tooltip-fields-select"
-                    isMulti
-                    closeMenuOnSelect={false}
-                    hideSelectedOptions={false}
                     loadOptions={this.loadOptions}
                     defaultOptions={true}
                     cacheOptions={true}
                     loadingMessage={() => 'Searching...'}
-                    value={selectedOptions}
-                    onChange={this.handleSelectionChange}
+                    menuPlacement={this.props.menuPlacement}
+                    placeholder={this.props.placeholder}
+                    value={null}
+                    onChange={this.handleFieldPicked}
+                    filterOption={this.isNotYetAdded}
                     styles={
                         this.props.selectStyles || {
                             container: (base: any) => ({

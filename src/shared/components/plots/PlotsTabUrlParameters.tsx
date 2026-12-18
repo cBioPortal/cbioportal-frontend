@@ -26,6 +26,8 @@ export type PlotsColoringParam = {
     colorByMutationType?: string;
     colorByCopyNumber?: string;
     colorBySv?: string;
+    // Similarity maps only: colour a gene by expression.
+    colorByMrna?: string;
 };
 
 export const PlotsColoringParamProps: Required<PlotsColoringParam> = {
@@ -34,6 +36,7 @@ export const PlotsColoringParamProps: Required<PlotsColoringParam> = {
     colorByMutationType: '',
     colorByCopyNumber: '',
     colorBySv: '',
+    colorByMrna: '',
 };
 
 export const PLOTS_TAB_URL_PARAMS = {

@@ -159,6 +159,8 @@ export interface IServerConfig {
      * origin such as /wsi). Empty or unset hides the slide viewer.
      */
     wsi_tile_server_url: string | null;
+    /** Terms for the slide images, shown in the slide viewer's Details sidebar; empty hides it. */
+    wsi_image_notice: string | null;
     query_product_limit: number;
     clinical_attribute_product_limit: number;
     dat_method: string;
@@ -188,6 +190,7 @@ export interface IServerConfig {
     skin_results_view_tables_default_sort_column: string;
     skin_patient_view_tables_default_sort_column: string;
     skin_patient_view_custom_sample_type_colors_json: string;
+    skin_patient_view_mrna_cancer_type_gene_lists_json: string;
     comparison_categorical_na_values: string;
     oncoprint_clinical_tracks_config_json: string;
     oncoprint_clustered_default: boolean; // this has a default

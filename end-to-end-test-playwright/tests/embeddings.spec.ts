@@ -2,21 +2,16 @@ import { test, expect, Page } from '../fixtures';
 import { stubEmbeddingData } from './helpers/common';
 
 /**
- * Port of end-to-end-test/local/specs/core/embeddings.spec.js.
- *
  * Functional (non-screenshot) coverage of the Similarity Maps tab: legend
  * toggling, sample counts, toolbar controls, selection/filtering, and URL
  * parameter handling. Lives in the remote lane for the same reason as
  * embeddings-screenshot.spec.ts: the embedding data and the
  * `msk_impact_50k_2026` cohort only exist against the public backend.
- *
- * The original wdio `coloring menu interactions` test targeted a
- * `[data-test="embeddings-coloring-menu"]` selector that does not exist in
- * the component and was guarded by `isExisting()`, so it never asserted
- * anything — it is intentionally not ported.
  */
 
 const STUDY = 'msk_impact_50k_2026';
+// Has a sample in the stubbed map.
+const PATIENT = 'P-0000012';
 const LEGEND = '[data-test="embeddings-legend"]';
 const VIZ = '[data-test="embeddings-visualization"]';
 const LEGEND_ITEM = `${LEGEND} [data-test="embeddings-legend-item"]`;
@@ -25,10 +20,13 @@ const LEGEND_HIDE_BUTTON = '[data-test="embeddings-legend-hide-button"]';
 const STATUS_BAR = '[data-test="embeddings-status-bar"]';
 const PAN_BUTTON = '[data-test="embeddings-pan-button"]';
 const SELECT_BUTTON = '[data-test="embeddings-select-button"]';
+const FIT_BUTTON = '[data-test="embeddings-fit-button"]';
+const SELECTION_CHIP = '[data-test="embeddings-selection-chip"]';
 const CLEAR_BUTTON = '[data-test="embeddings-clear-button"]';
 const MAKE_GLOBAL_BUTTON = '[data-test="embeddings-make-global-button"]';
 const FILTER_TOGGLE = '[data-test="embeddings-filter-toggle"]';
 const LOCK_MAP_BUTTON = '[data-test="embeddings-lock-map-button"]';
+const STUDY_VIEW_LINK = '[data-test="patient-similarity-map-study-view-link"]';
 const panelCountButton = (n: number) =>
     `[data-test="embeddings-panel-count-${n}"]`;
 
@@ -57,6 +55,38 @@ async function gotoEmbeddings(page: Page, query = '') {
         `/study/embeddings?id=${STUDY}&featureFlags=EMBEDDINGS${query}`
     );
     await expect(page.locator(LEGEND)).toBeVisible({ timeout: 60000 });
+}
+
+// A closed loop around the middle of the map, which holds most of its points.
+async function lassoLoop(page: Page) {
+    const canvas = page.locator(`${VIZ} canvas`).first();
+    await canvas.scrollIntoViewIfNeeded();
+    const box = (await canvas.boundingBox())!;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    const r = Math.min(box.width, box.height) * 0.35;
+    return Array.from({ length: 41 }, (_, i) => {
+        const a = (i / 40) * 2 * Math.PI;
+        return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+    });
+}
+
+async function drawLasso(page: Page) {
+    await page.locator(SELECT_BUTTON).click();
+    const loop = await lassoLoop(page);
+    await page.mouse.move(loop[0].x, loop[0].y);
+    await page.mouse.down();
+    for (const p of loop.slice(1)) {
+        await page.mouse.move(p.x, p.y);
+    }
+    await page.mouse.up();
+}
+
+async function expectOneSelection(page: Page) {
+    await expect(page.locator(SELECTION_CHIP)).toHaveCount(1, {
+        timeout: 30000,
+    });
+    await expect(page.locator(STATUS_BAR)).toContainText(/Selection active/);
 }
 
 test.describe('embeddings tab interactions', () => {
@@ -316,6 +346,7 @@ test.describe('embeddings tab interactions', () => {
             await gotoEmbeddings(page);
             await expect(page.locator(PAN_BUTTON)).toBeVisible();
             await expect(page.locator(SELECT_BUTTON)).toBeVisible();
+            await expect(page.locator(FIT_BUTTON)).toBeVisible();
             await expect(page.locator(panelCountButton(1))).toBeVisible();
         });
 
@@ -428,6 +459,68 @@ test.describe('embeddings tab interactions', () => {
             );
             await expect(page.locator(LEGEND)).toContainText(/Male|Female/, {
                 timeout: 60000,
+            });
+        });
+    });
+
+    test.describe('lasso selection', () => {
+        test('a mouse drag in Select mode makes a selection', async ({
+            page,
+        }) => {
+            await gotoEmbeddings(page);
+            await drawLasso(page);
+            await expectOneSelection(page);
+        });
+
+        test('the patient view links to the selected samples, in Highlight and Filter mode', async ({
+            page,
+        }) => {
+            await page.goto(
+                `/patient/similarityMap?studyId=${STUDY}&caseId=${PATIENT}&featureFlags=EMBEDDINGS`
+            );
+            await expect(page.locator(LEGEND)).toBeVisible({ timeout: 60000 });
+            await drawLasso(page);
+            await expectOneSelection(page);
+            const link = page.locator(STUDY_VIEW_LINK);
+            await expect(link).toContainText(/Open [\d,]+ selected/);
+
+            await page.locator(FILTER_TOGGLE).click();
+            await expect(page.locator(STATUS_BAR)).toContainText('visible');
+            await expect(link).toContainText(/Open [\d,]+ selected/);
+        });
+
+        test.describe('on a touch screen', () => {
+            test.use({ hasTouch: true });
+
+            test('a finger drag in Select mode makes a selection without scrolling the page', async ({
+                page,
+            }) => {
+                await gotoEmbeddings(page);
+                await page.locator(SELECT_BUTTON).tap();
+                const loop = await lassoLoop(page);
+                const scrollBefore = await page.evaluate(() => window.scrollY);
+
+                // Playwright has no touch-drag API; CDP sends the raw touches.
+                const cdp = await page.context().newCDPSession(page);
+                await cdp.send('Input.dispatchTouchEvent', {
+                    type: 'touchStart',
+                    touchPoints: [loop[0]],
+                });
+                for (const p of loop.slice(1)) {
+                    await cdp.send('Input.dispatchTouchEvent', {
+                        type: 'touchMove',
+                        touchPoints: [p],
+                    });
+                }
+                await cdp.send('Input.dispatchTouchEvent', {
+                    type: 'touchEnd',
+                    touchPoints: [],
+                });
+
+                await expectOneSelection(page);
+                expect(await page.evaluate(() => window.scrollY)).toBe(
+                    scrollBefore
+                );
             });
         });
     });

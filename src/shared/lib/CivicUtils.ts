@@ -20,7 +20,9 @@ export function getCivicCNAVariants(
     let geneVariants: { [name: string]: ICivicVariantSummary } = {};
     if (copyNumberData[0].alteration === 2) {
         for (let alteration in civicVariants[geneSymbol]) {
-            if (alteration === CivicAlterationType.AMPLIFICATION) {
+            if (
+                alteration.toUpperCase() === CivicAlterationType.AMPLIFICATION
+            ) {
                 geneVariants = {
                     [geneSymbol]: civicVariants[geneSymbol][alteration],
                 };
@@ -28,7 +30,7 @@ export function getCivicCNAVariants(
         }
     } else if (copyNumberData[0].alteration === -2) {
         for (let alteration in civicVariants[geneSymbol]) {
-            if (alteration === CivicAlterationType.DELETION) {
+            if (alteration.toUpperCase() === CivicAlterationType.DELETION) {
                 geneVariants = {
                     [geneSymbol]: civicVariants[geneSymbol][alteration],
                 };

@@ -126,6 +126,7 @@ export interface IEmbeddingsPanelProps {
         cohortCount: number;
     }) => void;
     clearFilterRequestId: number;
+    fitRequestId: number;
     // Plain mutable holder, not a reactive prop - see EmbeddingsTab's
     // primaryViewStateHolder.
     primaryViewStateHolder: { current: ViewState | null };
@@ -252,6 +253,7 @@ export class EmbeddingsPanel extends React.Component<
         makeObservable(this);
 
         this.initializeDefaultColoring();
+        this.restoreAlterationTogglesFromURL();
 
         const urlWrapper = (this.store as any).urlWrapper;
         const mapFromUrl = urlWrapper?.query?.[this.mapParamName];
@@ -474,6 +476,9 @@ export class EmbeddingsPanel extends React.Component<
             prevProps.clearFilterRequestId !== this.props.clearFilterRequestId
         ) {
             this.clearOwnFilters();
+        }
+        if (prevProps.fitRequestId !== this.props.fitRequestId) {
+            this.centerView();
         }
         if (
             this.props.isMapLocked &&
@@ -702,6 +707,26 @@ export class EmbeddingsPanel extends React.Component<
         // Keyed by uniqueSampleKey like every other sample-embedding lookup, not patientId (which would be wrong for sample-only attributes).
         if (this.selectedEmbedding?.data.embedding_type === 'samples') {
             const sampleValueMap = new Map<string, string>();
+            if (attr.patientAttribute) {
+                // Patient rows carry no sample key; each sample takes its
+                // patient's value.
+                const patientValues = new Map<string, string>();
+                cacheEntry.result.data.forEach(d => {
+                    if ('value' in d) {
+                        patientValues.set(
+                            d.uniquePatientKey,
+                            d.value || 'Unknown'
+                        );
+                    }
+                });
+                (this.store.samples.result || []).forEach(sample => {
+                    const value = patientValues.get(sample.uniquePatientKey);
+                    if (value !== undefined) {
+                        sampleValueMap.set(sample.uniqueSampleKey, value);
+                    }
+                });
+                return sampleValueMap;
+            }
             cacheEntry.result.data.forEach(d => {
                 if ('value' in d) {
                     sampleValueMap.set(d.uniqueSampleKey, d.value || 'Unknown');
@@ -1483,27 +1508,54 @@ export class EmbeddingsPanel extends React.Component<
     // Treated like a local selection's remainder, so the shared
     // highlight/filter toggle governs the page-wide selection too.
     @computed private get storeExcludedKeys(): Set<string> {
-        const selectedPatientIds = this.selectedPatientIds;
-        if (selectedPatientIds.length === 0) {
+        const isInPageSelection = this.pageSelectionMatcher;
+        if (!isInPageSelection) {
             return new Set<string>();
         }
-        const selectedPatientSet = new Set(selectedPatientIds);
         const keys = new Set<string>();
         this.rawPlotData.forEach(point => {
-            if (point.isInCohort === false) {
+            if (point.isInCohort === false || isInPageSelection(point)) {
                 return;
             }
-            const hasPatientId = Boolean(point.patientId);
-            const isSelected =
-                hasPatientId && selectedPatientSet.has(point.patientId!);
-            if (!isSelected) {
-                const key = point.sampleId || point.patientId;
-                if (key) {
-                    keys.add(key);
-                }
+            const key = point.sampleId || point.patientId;
+            if (key) {
+                keys.add(key);
             }
         });
         return keys;
+    }
+
+    /**
+     * Whether a point is in the cohort the page's own filters leave, or
+     * undefined while there is no such cohort to test against. A sample map
+     * matches by sample: another sample of a selected patient, such as one
+     * of a cancer type the page filtered out, is not in the selection.
+     */
+    @computed private get pageSelectionMatcher():
+        | ((point: EmbeddingPlotPoint) => boolean)
+        | undefined {
+        if (!this.isTabActive) {
+            return undefined;
+        }
+        if (this.selectedEmbedding?.data.embedding_type === 'samples') {
+            const selectedSamples = this.store.selectedSamples?.result;
+            if (!selectedSamples || selectedSamples.length === 0) {
+                return undefined;
+            }
+            const keys = new Set(selectedSamples.map(s => s.uniqueSampleKey));
+            return point =>
+                !!point.uniqueSampleKey && keys.has(point.uniqueSampleKey);
+        }
+        const selectedPatients = this.store.selectedPatients;
+        if (!selectedPatients || selectedPatients.length === 0) {
+            return undefined;
+        }
+        const keys = new Set(
+            selectedPatients.map(p => `${p.studyId}:${p.patientId}`)
+        );
+        return point =>
+            !!point.patientId &&
+            keys.has(`${point.studyId}:${point.patientId}`);
     }
 
     // Everything left out by any active selection, local or page-wide.
@@ -1516,18 +1568,28 @@ export class EmbeddingsPanel extends React.Component<
         return keys;
     }
 
+    // MobX tracks props as one value, so a computed reading them directly is
+    // rebuilt on every parent render. The tab renders from these computeds, so
+    // that would loop; this passes on only a change of the effect itself.
+    @computed private get selectionEffect(): 'filter' | 'highlight' {
+        return this.props.selectionEffect;
+    }
+
     // A hidden category is removed in either mode; a selection only removes
     // its remainder in filter mode (highlight dims it instead).
+    // Shared with the other panels, so the page filter's exclusions stay
+    // out: a patient map keys a point by one of its samples, which another
+    // panel's sample-level exclusion would otherwise hide.
     @computed get ownHiddenSampleKeys(): Set<string> {
         const keys = new Set<string>(this.hiddenCategoryKeys);
-        if (this.props.selectionEffect === 'filter') {
-            this.excludedKeys.forEach(key => keys.add(key));
+        if (this.selectionEffect === 'filter') {
+            this.localSelectionExcludedKeys.forEach(key => keys.add(key));
         }
         return keys;
     }
 
     @computed private get deemphasizedKeys(): Set<string> {
-        if (this.props.selectionEffect !== 'highlight') {
+        if (this.selectionEffect !== 'highlight') {
             return new Set<string>();
         }
         return this.excludedKeys;
@@ -1592,6 +1654,10 @@ export class EmbeddingsPanel extends React.Component<
         if (processedData.length === 0) {
             return [];
         }
+        const pageFilteredKeys =
+            this.selectionEffect === 'filter'
+                ? this.storeExcludedKeys
+                : new Set<string>();
 
         // hiddenSampleKeys is the cross-panel identity filter (filter mode
         // only); hiddenQcCategories matches by name.
@@ -1600,6 +1666,7 @@ export class EmbeddingsPanel extends React.Component<
             const key = point.sampleId || point.patientId || '';
             return (
                 !this.hiddenSampleKeysMirror.has(key) &&
+                !pageFilteredKeys.has(key) &&
                 !this.hiddenQcCategoriesMirror.has(label)
             );
         });
@@ -2047,6 +2114,38 @@ export class EmbeddingsPanel extends React.Component<
         this.viewRange = undefined;
     }
 
+    private get alterationTogglesForURL() {
+        const flag = (enabled: boolean) => (enabled ? 'true' : 'false');
+        return {
+            colorByMutationType: flag(this.mutationTypeEnabled),
+            colorByCopyNumber: flag(this.copyNumberEnabled),
+            colorBySv: flag(this.structuralVariantEnabled),
+            colorByMrna: flag(this.mrnaEnabled),
+        };
+    }
+
+    /** Restores the alteration toggles a URL's colouring was saved with. */
+    private restoreAlterationTogglesFromURL() {
+        const selection = (this.store as any).urlWrapper?.query?.[
+            this.coloringParamName
+        ];
+        const read = (value: string | undefined, current: boolean) =>
+            value === 'true' ? true : value === 'false' ? false : current;
+        this.mutationTypeEnabled = read(
+            selection?.colorByMutationType,
+            this.mutationTypeEnabled
+        );
+        this.copyNumberEnabled = read(
+            selection?.colorByCopyNumber,
+            this.copyNumberEnabled
+        );
+        this.structuralVariantEnabled = read(
+            selection?.colorBySv,
+            this.structuralVariantEnabled
+        );
+        this.mrnaEnabled = read(selection?.colorByMrna, this.mrnaEnabled);
+    }
+
     private syncColoringSelectionToURL(option?: ColoringMenuOmnibarOption) {
         const urlWrapper = (this.store as any).urlWrapper;
         if (!urlWrapper) {
@@ -2064,15 +2163,7 @@ export class EmbeddingsPanel extends React.Component<
                 urlWrapper.updateURL({
                     [this.coloringParamName]: {
                         selectedOption: selectedOption,
-                        colorByMutationType: this.mutationTypeEnabled
-                            ? 'true'
-                            : 'false',
-                        colorByCopyNumber: this.copyNumberEnabled
-                            ? 'true'
-                            : 'false',
-                        colorBySv: this.structuralVariantEnabled
-                            ? 'true'
-                            : 'false',
+                        ...this.alterationTogglesForURL,
                     },
                 });
             } else if (option?.info?.clinicalAttribute) {
@@ -2091,15 +2182,7 @@ export class EmbeddingsPanel extends React.Component<
                 urlWrapper.updateURL({
                     [this.coloringParamName]: {
                         selectedOption: selectedOption,
-                        colorByMutationType: this.mutationTypeEnabled
-                            ? 'true'
-                            : 'false',
-                        colorByCopyNumber: this.copyNumberEnabled
-                            ? 'true'
-                            : 'false',
-                        colorBySv: this.structuralVariantEnabled
-                            ? 'true'
-                            : 'false',
+                        ...this.alterationTogglesForURL,
                     },
                 });
             } else {
@@ -2154,6 +2237,7 @@ export class EmbeddingsPanel extends React.Component<
         if (enabled) {
             this.setMrnaEnabled(false);
         }
+        this.syncColoringSelectionToURL(this.selectedColoringOption);
     }
 
     @action.bound
@@ -2162,6 +2246,7 @@ export class EmbeddingsPanel extends React.Component<
         if (enabled) {
             this.setMrnaEnabled(false);
         }
+        this.syncColoringSelectionToURL(this.selectedColoringOption);
     }
 
     @action.bound
@@ -2170,6 +2255,7 @@ export class EmbeddingsPanel extends React.Component<
         if (enabled) {
             this.setMrnaEnabled(false);
         }
+        this.syncColoringSelectionToURL(this.selectedColoringOption);
     }
 
     @action.bound
@@ -2180,6 +2266,7 @@ export class EmbeddingsPanel extends React.Component<
             this.copyNumberEnabled = false;
             this.structuralVariantEnabled = false;
         }
+        this.syncColoringSelectionToURL(this.selectedColoringOption);
     }
 
     // The gradient override is in the old scale's units, so it can't carry over.
@@ -2297,7 +2384,12 @@ export class EmbeddingsPanel extends React.Component<
         if (points.length === 0 || !this.selectedEmbedding) {
             return [];
         }
-        const allSamples = this.store.samples.result || [];
+        // Only the samples the page's filters leave: a patient map's point
+        // stands for all of a patient's samples, filtered out ones included.
+        const allSamples =
+            this.store.selectedSamples?.result ||
+            this.store.samples.result ||
+            [];
         if (this.selectedEmbedding.data.embedding_type === 'samples') {
             // By uniqueSampleKey, not sampleId: an id is only unique within
             // a study, so matching on it alone pulls in same-named samples
@@ -2475,7 +2567,9 @@ export class EmbeddingsPanel extends React.Component<
                 return;
             }
             const key = p.sampleId || p.patientId;
-            if (key) {
+            // Points the page's filters leave out stay pickable in highlight
+            // mode, but a comparison or filter must not pick them up.
+            if (key && !this.storeExcludedKeys.has(key)) {
                 keys.add(key);
             }
         });
@@ -2612,6 +2706,8 @@ export class EmbeddingsPanel extends React.Component<
             selectionMode: this.props.selectionMode,
             onSelectionModeChange: this.props.onSelectionModeChange,
             tooltipFieldOptions: this.tooltipFieldOptions,
+            tooltipFieldGroups: this.tooltipFieldGroups,
+            onTooltipFieldsChange: this.props.onTooltipFieldsChange,
             clinicalAttributeValueMaps: this.tooltipClinicalAttributeValueMaps,
             mapAttributeValueMaps: this.tooltipMapAttributeValueMaps,
             geneValueMaps: this.tooltipGeneValueMaps,
@@ -2623,7 +2719,7 @@ export class EmbeddingsPanel extends React.Component<
                     mapOptions={this.reactSelectEmbeddingOptions}
                     selectedMapOption={this.selectedReactSelectOption}
                     onMapChange={this.onEmbeddingChange}
-                    showMapColorTooltipControls={this.shouldShowControls}
+                    showMapColorControls={this.shouldShowControls}
                     showMapInControlStack={
                         this.props.panelCount > 1 && !this.props.isMapLocked
                     }
@@ -2651,9 +2747,6 @@ export class EmbeddingsPanel extends React.Component<
                     onMutationTypeToggle={this.onMutationTypeToggle}
                     onCopyNumberToggle={this.onCopyNumberToggle}
                     onStructuralVariantToggle={this.onStructuralVariantToggle}
-                    tooltipFieldGroups={this.tooltipFieldGroups}
-                    selectedTooltipFields={this.props.tooltipFields}
-                    onTooltipFieldsChange={this.props.onTooltipFieldsChange}
                     selections={this.selectionSummaries}
                     onRemoveSelection={this.removeSelection}
                     onRenameSelection={this.renameSelection}
@@ -2665,7 +2758,6 @@ export class EmbeddingsPanel extends React.Component<
                             ? 'Draw on the map to make one.'
                             : undefined
                     }
-                    onCenter={this.centerView}
                     isLockedToPrimary={this.props.isLockedToPrimary}
                     onToggleLockedToPrimary={this.props.onToggleLockedToPrimary}
                     isMapLocked={this.props.isMapLocked}

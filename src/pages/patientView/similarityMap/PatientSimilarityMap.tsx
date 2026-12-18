@@ -1,4 +1,5 @@
 import * as React from 'react';
+import _ from 'lodash';
 import { action, computed, makeObservable, observable } from 'mobx';
 import { observer } from 'mobx-react';
 import SampleManager from 'pages/patientView/SampleManager';
@@ -22,6 +23,7 @@ import {
 import { MapColoringContext } from './MapColoringContext';
 import { EmbeddingsTab } from 'pages/studyView/tabs/EmbeddingsTab';
 import { PatientViewPageStore } from '../clinicalInformation/PatientViewPageStore';
+import PatientViewUrlWrapper from '../PatientViewUrlWrapper';
 import {
     getEmbeddingOptionsForSamples,
     getStudyViewMapHandoff,
@@ -44,6 +46,11 @@ export interface IPatientSimilarityMapProps {
     patientViewPageStore: PatientViewPageStore;
     sampleManager: SampleManager;
     hasEmbeddingsFeatureFlag: boolean;
+    /**
+     * Keeps the panels, their maps and colouring in the URL, which moving to
+     * another patient leaves in place.
+     */
+    urlWrapper?: PatientViewUrlWrapper;
 }
 
 /**
@@ -126,7 +133,8 @@ export default class PatientSimilarityMap extends React.Component<
     // colour every sample of a patient alike without saying so.
     private readonly coloring = new MapColoringContext(
         this.props.patientViewPageStore,
-        () => this.selectedOption?.data.studyIds ?? []
+        () => this.selectedOption?.data.studyIds ?? [],
+        this.props.urlWrapper
     );
 
     @computed get mapStudyIds(): string[] {
@@ -213,6 +221,13 @@ export default class PatientSimilarityMap extends React.Component<
         );
     }
 
+    // Sorts the whole map, and the marks are drawn on every frame of a pan.
+    private readonly pointScale = _.memoize(
+        (points: SampleEmbeddingPoint[]) =>
+            calculatePointScale(points as EmbeddingPoint[]) *
+            calculateSparseMapPointFactor(points.length)
+    );
+
     /**
      * How large to draw this patient's marks.
      *
@@ -235,8 +250,7 @@ export default class PatientSimilarityMap extends React.Component<
         const pointDiameterPx =
             2 *
             POINT_RADIUS_DATA_UNITS *
-            calculatePointScale(points as EmbeddingPoint[]) *
-            calculateSparseMapPointFactor(points.length) *
+            this.pointScale(points) *
             pixelsPerDataUnit;
         const sizePx = Math.min(
             SAMPLE_ICON_MAX_PX,

@@ -22,6 +22,7 @@ import { insertBetween } from 'shared/lib/ArrayUtils';
 import { AnnotatedExtendedAlteration } from 'shared/model/AnnotatedExtendedAlteration';
 import { DownloadControlOption } from 'cbioportal-frontend-commons';
 import { getServerConfig } from 'config/config';
+import { matchesSearchPattern } from 'shared/lib/SearchUtils';
 
 export interface ISubAlteration {
     type: string;
@@ -341,7 +342,7 @@ export default class CaseAlterationTable extends React.Component<
                 download: (data: ICaseAlteration) => data.studyId,
                 sortBy: (data: ICaseAlteration) => data.studyId,
                 filter: (data: ICaseAlteration, filterString: string) => {
-                    return new RegExp(filterString, 'i').test(data.studyId);
+                    return matchesSearchPattern(data.studyId, filterString);
                 },
             },
             {
@@ -359,7 +360,7 @@ export default class CaseAlterationTable extends React.Component<
                 download: (data: ICaseAlteration) => `${data.sampleId}`,
                 sortBy: (data: ICaseAlteration) => data.sampleId,
                 filter: (data: ICaseAlteration, filterString: string) => {
-                    return new RegExp(filterString, 'i').test(data.sampleId);
+                    return matchesSearchPattern(data.sampleId, filterString);
                 },
             },
             {
@@ -380,7 +381,7 @@ export default class CaseAlterationTable extends React.Component<
                 download: (data: ICaseAlteration) => `${data.patientId}`,
                 sortBy: (data: ICaseAlteration) => data.patientId,
                 filter: (data: ICaseAlteration, filterString: string) => {
-                    return new RegExp(filterString, 'i').test(data.patientId);
+                    return matchesSearchPattern(data.patientId, filterString);
                 },
             },
             {
@@ -430,12 +431,13 @@ export default class CaseAlterationTable extends React.Component<
                         this.props.trackAlterationTypesMap[trackLabel]
                     )!.summaryContent,
                 filter: (data: ICaseAlteration, filterString: string) => {
-                    return new RegExp(filterString, 'i').test(
+                    return matchesSearchPattern(
                         getPseudoOqlSummaryByAlterationTypes(
                             data.oqlData,
                             trackLabel,
                             this.props.trackAlterationTypesMap[trackLabel]
-                        )!.summaryContent
+                        )!.summaryContent,
+                        filterString
                     );
                 },
                 visible: true,
@@ -500,12 +502,13 @@ export default class CaseAlterationTable extends React.Component<
                                 data: ICaseAlteration,
                                 filterString: string
                             ) => {
-                                return new RegExp(filterString, 'i').test(
+                                return matchesSearchPattern(
                                     generatePseudoOqlSummary(
                                         data.oqlDataByGene,
                                         gene,
                                         alterationType
-                                    )!.summaryContent
+                                    )!.summaryContent,
+                                    filterString
                                 );
                             },
                             visible: false,
