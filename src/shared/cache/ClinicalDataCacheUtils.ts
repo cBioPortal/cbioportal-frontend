@@ -29,16 +29,26 @@ export function getClinicalAttributeColoring(
         case 'NUMBER':
             // TODO: calculate gradient with data
             const numbers = (data as ClinicalData[]).reduce((nums, d) => {
-                if (d.value && !isNaN(d.value as any)) {
-                    nums.push(parseFloat(d.value));
+                const raw = d.value as unknown;
+                if (
+                    (typeof raw === 'string' && raw.trim() !== '') ||
+                    typeof raw === 'number'
+                ) {
+                    const parsed = Number(raw);
+                    if (Number.isFinite(parsed)) {
+                        nums.push(parsed);
+                    }
                 }
                 return nums;
             }, [] as number[]);
             const min = _.min(numbers)!;
             const max = _.max(numbers)!;
             if (min !== undefined && max !== undefined) {
-                numericalValueToColor = (x: number) =>
-                    interpolateReds((x - min) / (max - min));
+                const span = max - min;
+                numericalValueToColor =
+                    span === 0
+                        ? () => interpolateReds(0)
+                        : (x: number) => interpolateReds((x - min) / span);
 
                 if (min >= 0) {
                     const safeLog = (x: number) => {
@@ -46,11 +56,14 @@ export function getClinicalAttributeColoring(
                     };
                     const logMin = safeLog(min);
                     const logMax = safeLog(max);
-                    logScaleNumericalValueToColor = (x: number) => {
-                        return interpolateReds(
-                            (safeLog(x) - logMin) / (logMax - logMin)
-                        );
-                    };
+                    const logSpan = logMax - logMin;
+                    logScaleNumericalValueToColor =
+                        logSpan === 0
+                            ? () => interpolateReds(0)
+                            : (x: number) =>
+                                  interpolateReds(
+                                      (safeLog(x) - logMin) / logSpan
+                                  );
                 }
                 numericalValueRange = [min, max] as [number, number];
             } else {
