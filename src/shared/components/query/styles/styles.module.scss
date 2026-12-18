@@ -406,7 +406,6 @@ div.SelectedStudiesWindow {
         line-height: 1.5;
         background: #fff;
         border: 1px solid #e3e3e3;
-        border-left-width: 3px;
         border-radius: 3px;
 
         > i {
@@ -416,17 +415,14 @@ div.SelectedStudiesWindow {
 
     .naturalLanguageQueryRejected {
         color: #555;
-        border-left-color: #999;
     }
 
     .naturalLanguageQueryError {
         color: #a94442;
-        border-left-color: #a94442;
     }
 
     .naturalLanguageQueryWarnings {
         color: #8a6d3b;
-        border-left-color: #f0ad4e;
     }
 
     :global(.oqlValidationContainer) {
