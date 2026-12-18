@@ -130,7 +130,7 @@ export class CustomButton extends React.Component<ICustomButtonProps, {}> {
             // TODO: proper way to report a failure?
             alert(
                 this.config.name +
-                    ' launch failed: clipboard API is not avaialble.'
+                    ' launch failed: clipboard API is not available.'
             );
         }
     }

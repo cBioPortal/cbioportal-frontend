@@ -775,7 +775,7 @@ export default class UserSelections extends React.Component<
             const f = this.renderTreatmentFilter(
                 this.props.filter.sampleTreatmentGroupFilters,
                 'SAMPLE_TREATMENT_GROUPS',
-                'Group Treatement per Sample'
+                'Group Treatment per Sample'
             );
             components.push(f);
         }
