@@ -157,4 +157,19 @@ describe('calculateDataBounds', () => {
         const big = calculateDataBounds(points, { width: 2400, height: 1200 });
         assert.closeTo(big.zoom - small.zoom, 2, 1e-9);
     });
+    it('handles maps with more points than fit in a function call', () => {
+        const count = 200000;
+        const many = Array.from({ length: count }, (_, i) => ({
+            x: i,
+            y: -i,
+        })) as EmbeddingPoint[];
+
+        const bounds = calculateDataBounds(many, {
+            width: 1000,
+            height: 1000,
+        });
+
+        assert.equal(bounds.centerX, (count - 1) / 2);
+        assert.equal(bounds.centerY, -(count - 1) / 2);
+    });
 });

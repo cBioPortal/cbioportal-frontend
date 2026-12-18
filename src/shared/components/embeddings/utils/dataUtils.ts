@@ -15,13 +15,18 @@ export function calculateDataBounds(
         return { centerX: 0, centerY: 0, zoom: 0 };
     }
 
-    const xValues = data.map(d => d.x);
-    const yValues = data.map(d => d.y);
-
-    const minX = Math.min(...xValues);
-    const maxX = Math.max(...xValues);
-    const minY = Math.min(...yValues);
-    const maxY = Math.max(...yValues);
+    // A loop rather than Math.min(...values): spreading a large map exceeds
+    // the engine's argument limit and throws a RangeError.
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const d of data) {
+        minX = Math.min(minX, d.x);
+        maxX = Math.max(maxX, d.x);
+        minY = Math.min(minY, d.y);
+        maxY = Math.max(maxY, d.y);
+    }
 
     const centerX = (minX + maxX) / 2;
     const centerY = (minY + maxY) / 2;
