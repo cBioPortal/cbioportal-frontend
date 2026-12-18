@@ -1,14 +1,17 @@
 import * as React from 'react';
 import { assert } from 'chai';
+import { renderToStaticMarkup } from 'react-dom/server';
 import {
     toFixedWithThreshold,
     formatLogOddsRatio,
     formatSignificanceValueWithStyle,
+    toConditionalPrecisionWithMinimum,
     roundLogRatio,
     toFixedWithoutTrailingZeros,
     getPercentage,
     shortenStudyName,
 } from 'shared/lib/FormatUtils';
+import { toConditionalPrecision } from './NumberUtils';
 import expect from 'expect';
 import expectJSX from 'expect-jsx';
 expect.extend(expectJSX);
@@ -162,5 +165,55 @@ describe('shortenStudyName', () => {
             ),
             'Anaplastic Oligodendroglioma and Anaplastic Oligo...(MSKCC, Neuro Oncol 2017)'
         );
+    });
+});
+
+describe('#formatSignificanceValueWithStyle() with minimumExponent', () => {
+    it('shows < 10^-10 in bold for a q-value of exactly 0', () => {
+        expect(formatSignificanceValueWithStyle(0, -10)).toEqualJSX(
+            <b>
+                <span>
+                    {toConditionalPrecisionWithMinimum(0, 3, 0.01, -10)}
+                </span>
+            </b>
+        );
+    });
+
+    it('shows < 10^-10 in bold for a tiny q-value', () => {
+        expect(formatSignificanceValueWithStyle(1e-12, -10)).toEqualJSX(
+            <b>
+                <span>
+                    {toConditionalPrecisionWithMinimum(1e-12, 3, 0.01, -10)}
+                </span>
+            </b>
+        );
+    });
+
+    it('keeps normal formatting and no bold above 0.05', () => {
+        expect(formatSignificanceValueWithStyle(0.3, -10)).toEqualJSX(
+            <span>{toConditionalPrecisionWithMinimum(0.3, 3, 0.01, -10)}</span>
+        );
+    });
+
+    it('is unchanged when no minimumExponent is passed', () => {
+        expect(formatSignificanceValueWithStyle(0)).toEqualJSX(
+            <b>
+                <span>{toConditionalPrecision(0, 3, 0.01)}</span>
+            </b>
+        );
+    });
+});
+
+describe('#formatSignificanceValueWithStyle() literal output', () => {
+    it('shows < 10^-10 for 0', () => {
+        expect(
+            renderToStaticMarkup(formatSignificanceValueWithStyle(0, -10))
+        ).toBe('<b><span><span>&lt; 10<sup>-10</sup></span></span></b>');
+    });
+
+    it('keeps exactly 1e-10 as 1.00e-10', () => {
+        expect(
+            renderToStaticMarkup(formatSignificanceValueWithStyle(1e-10, -10))
+        ).toBe('<b><span>1.00e-10</span></b>');
     });
 });
