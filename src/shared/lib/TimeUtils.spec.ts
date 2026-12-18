@@ -20,6 +20,30 @@ describe('TimeUtils', () => {
             assert.equal(error?.message, 'sleepUntil timeout');
         });
 
+        it('measures the timeout in real time when ticks are delayed', async () => {
+            // Make every tick look a second apart, as in a background tab.
+            const realNow = Date.now;
+            let calls = 0;
+            let checks = 0;
+            Date.now = () => calls++ * 1000;
+            try {
+                await sleepUntil(
+                    () => {
+                        checks++;
+                        return false;
+                    },
+                    10,
+                    2500
+                );
+                assert.fail('should have timed out');
+            } catch (e) {
+                assert.equal((e as Error).message, 'sleepUntil timeout');
+            } finally {
+                Date.now = realNow;
+            }
+            assert.equal(checks, 3);
+        });
+
         it('rejects when the predicate throws', async () => {
             let error: Error | undefined;
             try {

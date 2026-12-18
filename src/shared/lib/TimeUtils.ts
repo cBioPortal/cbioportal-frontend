@@ -16,9 +16,10 @@ export function sleepUntil(
     timeoutMs: number = 2000
 ) {
     return new Promise<void>((resolve, reject) => {
-        let timeElapsed = 0;
+        // Compare clock time rather than counting ticks: browsers slow down the
+        // timers of background tabs, so ticks can be much further apart.
+        const start = Date.now();
         const interval = setInterval(() => {
-            timeElapsed += intervalMs;
             let done: boolean;
             try {
                 done = predicate();
@@ -30,7 +31,7 @@ export function sleepUntil(
             if (done) {
                 clearInterval(interval);
                 resolve();
-            } else if (timeElapsed > timeoutMs) {
+            } else if (Date.now() - start > timeoutMs) {
                 clearInterval(interval);
                 // Reject rather than throw: an error thrown inside the interval
                 // callback cannot reach the caller and leaves this promise pending.
