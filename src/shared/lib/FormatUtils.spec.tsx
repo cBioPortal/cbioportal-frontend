@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { assert } from 'chai';
+import { renderToStaticMarkup } from 'react-dom/server';
 import {
     toFixedWithThreshold,
     formatLogOddsRatio,
@@ -200,5 +201,19 @@ describe('#formatSignificanceValueWithStyle() with minimumExponent', () => {
                 <span>{toConditionalPrecision(0, 3, 0.01)}</span>
             </b>
         );
+    });
+});
+
+describe('#formatSignificanceValueWithStyle() literal output', () => {
+    it('shows < 10^-10 for 0', () => {
+        expect(
+            renderToStaticMarkup(formatSignificanceValueWithStyle(0, -10))
+        ).toBe('<b><span><span>&lt; 10<sup>-10</sup></span></span></b>');
+    });
+
+    it('keeps exactly 1e-10 as 1.00e-10', () => {
+        expect(
+            renderToStaticMarkup(formatSignificanceValueWithStyle(1e-10, -10))
+        ).toBe('<b><span>1.00e-10</span></b>');
     });
 });
