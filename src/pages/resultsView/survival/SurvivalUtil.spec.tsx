@@ -9,6 +9,7 @@ import {
     getSurvivalSummaries,
     getLineData,
     getMedian,
+    getMedianOfPatients,
     getScatterData,
     getScatterDataWithOpacity,
     getStats,
@@ -14727,6 +14728,46 @@ describe('SurvivalUtil', () => {
             assert.deepEqual(
                 sortPatientSurvivals(unsortedPatientSurvivals),
                 result
+            );
+        });
+    });
+
+    describe('getMedianOfPatients()', () => {
+        function makeSurvival(
+            patientId: string,
+            months: number,
+            status: boolean
+        ): PatientSurvival {
+            return {
+                patientId,
+                uniquePatientKey: patientId,
+                studyId: 'study',
+                entryMonths: 0,
+                months,
+                status,
+            };
+        }
+
+        it('counts patients censored in the month of an event as at risk', () => {
+            // 2 of 3 patients are event free after the first month
+            const censoredFirst = [
+                makeSurvival('censored', 1, false),
+                makeSurvival('event', 1, true),
+                makeSurvival('last', 2, true),
+            ];
+            assert.equal(parseFloat(getMedianOfPatients(censoredFirst)), 2);
+        });
+
+        it('does not depend on the order of the patients', () => {
+            const survivals = [
+                makeSurvival('last', 2, true),
+                makeSurvival('censored', 1, false),
+                makeSurvival('event', 1, true),
+            ];
+            const sorted = sortPatientSurvivals(survivals);
+            assert.equal(
+                getMedianOfPatients(survivals),
+                getMedian(sorted, getSurvivalSummaries(sorted))
             );
         });
     });
