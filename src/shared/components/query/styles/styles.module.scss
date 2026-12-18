@@ -396,6 +396,39 @@ div.SelectedStudiesWindow {
         font-size: 12px;
     }
 
+    .naturalLanguageQueryMessage {
+        display: flex;
+        gap: 8px;
+        align-items: baseline;
+        margin-top: 8px;
+        padding: 6px 10px;
+        font-size: 12px;
+        line-height: 1.5;
+        background: #fff;
+        border: 1px solid #e3e3e3;
+        border-left-width: 3px;
+        border-radius: 3px;
+
+        > i {
+            flex: none;
+        }
+    }
+
+    .naturalLanguageQueryRejected {
+        color: #555;
+        border-left-color: #999;
+    }
+
+    .naturalLanguageQueryError {
+        color: #a94442;
+        border-left-color: #a94442;
+    }
+
+    .naturalLanguageQueryWarnings {
+        color: #8a6d3b;
+        border-left-color: #f0ad4e;
+    }
+
     :global(.oqlValidationContainer) {
         min-height: 27px;
     }

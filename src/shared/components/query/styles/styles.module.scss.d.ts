@@ -51,9 +51,13 @@ declare const styles: {
   readonly "multiChoiceLabel": string;
   readonly "naturalLanguageQuery": string;
   readonly "naturalLanguageQueryActions": string;
+  readonly "naturalLanguageQueryError": string;
   readonly "naturalLanguageQueryHeader": string;
   readonly "naturalLanguageQueryHint": string;
+  readonly "naturalLanguageQueryMessage": string;
+  readonly "naturalLanguageQueryRejected": string;
   readonly "naturalLanguageQueryToggle": string;
+  readonly "naturalLanguageQueryWarnings": string;
   readonly "noChoiceLabel": string;
   readonly "noData": string;
   readonly "nonMatchingNodeText": string;

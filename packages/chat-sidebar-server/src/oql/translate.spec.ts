@@ -1,6 +1,6 @@
 import { deserialize, serialize } from 'node:v8';
 import { generateText } from 'ai';
-import { translate } from './translate.js';
+import { fixedRejection, translate, WILD_TYPE_REJECTION } from './translate.js';
 
 // Jest's node environment does not expose Node's structuredClone global.
 if (!globalThis.structuredClone)
@@ -144,5 +144,293 @@ describe('translate with domains', () => {
         expect(r.kind).toBe('fail');
         if (r.kind !== 'fail') return;
         expect(codes(r.errors)).toEqual(['DOMAIN_AMBIGUOUS']);
+    });
+});
+
+/** Makes the model make these tool calls in turn, one per turn. */
+function modelCalls(...calls: { toolName: string; input: object }[]) {
+    calls.forEach((c, i) =>
+        generate.mockResolvedValueOnce({
+            usage: { inputTokenDetails: {}, outputTokens: 0 },
+            toolCalls: [{ toolCallId: `call${i}`, ...c }],
+            finishReason: 'tool-calls',
+            text: '',
+            response: { messages: [] },
+        })
+    );
+}
+
+const gene = (symbol: string, alterations: object[] = []) => ({
+    kind: 'gene',
+    gene: symbol,
+    alterations,
+});
+const notesOf = (r: { warnings?: { code: string; message: string }[] }) =>
+    (r.warnings ?? [])
+        .filter(w => w.code === 'NOT_EXPRESSIBLE')
+        .map(w => w.message);
+
+describe('translate with what OQL cannot express', () => {
+    it('always makes the model call a tool', async () => {
+        modelCalls({
+            toolName: 'submit_query',
+            input: { query: { tracks: [gene('KRAS')] } },
+        });
+        await run('KRAS');
+        expect(generate.mock.calls[0][0].toolChoice).toBe('required');
+    });
+
+    it('shows the parts the model could not express, beside or inside the query', async () => {
+        modelCalls({
+            toolName: 'submit_query',
+            input: {
+                query: {
+                    tracks: [gene('KRAS', [{ type: 'mutation' }])],
+                    unsupported: ['clinical stage IV'],
+                },
+            },
+        });
+        const r = await run('stage IV KRAS mutations');
+        expect(r.kind).toBe('ok');
+        if (r.kind !== 'ok') return;
+        expect(r.oql).toBe('KRAS: MUT;');
+        expect(notesOf(r)).toEqual(['Not in the query: clinical stage IV']);
+    });
+
+    it('replaces the model note on a known topic with the fixed one', async () => {
+        modelCalls({
+            toolName: 'submit_query',
+            input: {
+                query: { tracks: [gene('KRAS', [{ type: 'mutation' }])] },
+                unsupported: ['median: EXP>0 is the median'],
+            },
+        });
+        const r = await run('KRAS mutations above the median');
+        if (r.kind !== 'ok') throw new Error(r.kind);
+        expect(notesOf(r)).toEqual([
+            expect.stringContaining('z-score 0 is the mean, not the median'),
+        ]);
+    });
+
+    it('notes co-occurrence the model left out, only with two or more genes', async () => {
+        modelCalls(
+            {
+                toolName: 'submit_query',
+                input: {
+                    query: {
+                        tracks: [
+                            gene('TP53', [{ type: 'mutation' }]),
+                            gene('KRAS', [{ type: 'cna', level: 'AMP' }]),
+                        ],
+                    },
+                },
+            },
+            {
+                toolName: 'submit_query',
+                input: { query: { tracks: [gene('TP53')] } },
+            }
+        );
+        const both = await run('TP53: MUT AND KRAS: AMP');
+        if (both.kind !== 'ok') throw new Error(both.kind);
+        expect(notesOf(both)).toEqual([
+            expect.stringContaining('co-occurrence'),
+        ]);
+        const one = await run('TP53 AND');
+        if (one.kind !== 'ok') throw new Error(one.kind);
+        expect(notesOf(one)).toEqual([]);
+    });
+
+    it('sends a rejection back once when the request names a gene', async () => {
+        modelCalls(
+            {
+                toolName: 'reject_request',
+                input: { message: 'Which alterations of TP53?' },
+            },
+            {
+                toolName: 'submit_query',
+                input: { query: { tracks: [gene('TP53')] } },
+            }
+        );
+        const r = await run('TP53 in stage IV tumors');
+        expect(generate).toHaveBeenCalledTimes(2);
+        expect(r.kind).toBe('ok');
+        if (r.kind !== 'ok') return;
+        expect(r.oql).toBe('TP53');
+    });
+
+    it('rejects a request for an analysis without asking the model', async () => {
+        for (const prompt of [
+            'Differential expression between normal and tumor for ADA',
+            'HIF1A correlated genes',
+            'KYAT1 high vs low overall survival',
+            'VHL methylated',
+            'NRF2 mRNA level vs amplification',
+            'VHL Genes functional vs VHL gene non functional',
+        ]) {
+            const r = await run(prompt);
+            expect(r).toMatchObject({
+                kind: 'rejected',
+                message: expect.stringContaining(
+                    'only builds queries that select samples'
+                ),
+            });
+        }
+        expect(generate).not.toHaveBeenCalled();
+    });
+
+    it('sends back a rejection that asks the user something, even with no gene symbol', async () => {
+        modelCalls(
+            {
+                toolName: 'reject_request',
+                input: {
+                    message: 'Please specify which alterations to query.',
+                },
+            },
+            {
+                toolName: 'submit_query',
+                input: { query: { tracks: [gene('KRAS')] } },
+            }
+        );
+        const r = await run('the RAS family');
+        expect(generate).toHaveBeenCalledTimes(2);
+        expect(r).toMatchObject({ kind: 'ok', oql: 'KRAS' });
+    });
+
+    it('does not reject alterations named side by side', () => {
+        for (const prompt of [
+            'cxcl13 amplification versus cxcl13 mutations',
+            'EGFR expression > 2 vs EGFR amplification',
+            'KRAS G12C vs G12D',
+            'VHL genes non functional',
+            'VHL non function',
+        ])
+            expect(fixedRejection(prompt)).toBeUndefined();
+    });
+
+    it('accepts a rejection of a family too large to list', async () => {
+        modelCalls({
+            toolName: 'reject_request',
+            input: {
+                message:
+                    'Collagen covers too many genes to list: please name the genes you want to query.',
+            },
+        });
+        const r = await run('Collagen');
+        expect(generate).toHaveBeenCalledTimes(1);
+        expect(r).toMatchObject({ kind: 'rejected' });
+    });
+
+    it('accepts the model rejecting an analysis the server does not catch', async () => {
+        modelCalls({
+            toolName: 'reject_request',
+            input: {
+                message:
+                    'The OQL wizard only builds queries that select samples by their alterations: it cannot plot mRNA against copy number.',
+            },
+        });
+        const r = await run('MIR6855 expression and tumor subtypes');
+        expect(generate).toHaveBeenCalledTimes(1);
+        expect(r).toMatchObject({ kind: 'rejected' });
+    });
+
+    it('rejects any wild-type filter without calling the model', async () => {
+        for (const prompt of [
+            'KRAS WT patients',
+            'EGFR mutant, TP53 wild-type',
+            'KRAS wildtype tumors',
+            'kras wild type',
+            'TP53: one mutation and one wildtype',
+            'TP53 mutated but not KRAS mutated',
+            'KRAS unmutated',
+            'lung tumors without KRAS mutations',
+        ]) {
+            const r = await run(prompt);
+            expect(r).toMatchObject({
+                kind: 'rejected',
+                message: WILD_TYPE_REJECTION,
+            });
+        }
+        expect(generate).not.toHaveBeenCalled();
+    });
+
+    it('rejects variants named other than by a protein change without calling the model', async () => {
+        const cases: [string, string][] = [
+            ['EGFRvIII', 'EGFRvIII'],
+            ['EGFR vIII amplified tumors', 'EGFR vIII'],
+            ['AR-V7 in prostate cancer', 'AR-V7'],
+            ['MET c.3028+1G>C', 'c.3028+1G>C'],
+            ['TP53 rs1042522', 'rs1042522'],
+        ];
+        for (const [prompt, name] of cases) {
+            const r = await run(prompt);
+            expect(r).toMatchObject({ kind: 'rejected' });
+            expect((r as any).message).toMatch(
+                new RegExp(
+                    `^OQL cannot select ${name.replace(/[.+]/g, '\\$&')}:`
+                )
+            );
+        }
+        expect(generate).not.toHaveBeenCalled();
+    });
+
+    it('does not reject protein changes, exons, fusions or WT1', () => {
+        for (const prompt of [
+            'BRAF V600E',
+            'KRAS G12C vs G12D',
+            'WT1 mutations',
+            'MET exon 14 skipping',
+            'EML4-ALK fusions',
+            'ERBB2 exon 20 insertions',
+            'BRCA1 VUS',
+            'TP53 without truncating mutations',
+            'Show me samples without truncating TP53 mutations',
+        ])
+            expect(fixedRejection(prompt)).toBeUndefined();
+    });
+
+    it('accepts a second rejection, and one that names no gene', async () => {
+        modelCalls(
+            { toolName: 'reject_request', input: { message: 'first' } },
+            { toolName: 'reject_request', input: { message: 'second' } },
+            { toolName: 'reject_request', input: { message: 'no genes' } }
+        );
+        const named = await run('TP53 in stage IV tumors');
+        expect(named).toMatchObject({ kind: 'rejected', message: 'second' });
+        const none = await run('resident macrophages');
+        expect(none).toMatchObject({ kind: 'rejected', message: 'no genes' });
+        expect(generate).toHaveBeenCalledTimes(3);
+    });
+
+    it('sends back a negated mutation class the request does not mention', async () => {
+        const negated = (cls: string) => ({
+            query: {
+                tracks: [
+                    gene('KRAS', [
+                        {
+                            type: 'mutation',
+                            negate: true,
+                            match: { by: 'class', value: cls },
+                        },
+                    ]),
+                ],
+            },
+        });
+        modelCalls(
+            { toolName: 'submit_query', input: negated('MISSENSE') },
+            {
+                toolName: 'submit_query',
+                input: {
+                    query: { tracks: [gene('KRAS', [{ type: 'mutation' }])] },
+                },
+            },
+            { toolName: 'submit_query', input: negated('MISSENSE') }
+        );
+        const notMutated = await run('KRAS mutations');
+        expect(generate).toHaveBeenCalledTimes(2);
+        if (notMutated.kind !== 'ok') throw new Error(notMutated.kind);
+        expect(notMutated.oql).toBe('KRAS: MUT;');
+        const otherThan = await run('KRAS mutations other than missense');
+        if (otherThan.kind !== 'ok') throw new Error(otherThan.kind);
+        expect(otherThan.oql).toBe('KRAS: MUT!=MISSENSE;');
     });
 });

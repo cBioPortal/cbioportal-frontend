@@ -66,6 +66,14 @@ function toInputSchema(schema: z.ZodType): JSONSchema7 {
     ) as JSONSchema7;
 }
 
+const Unsupported = z
+    .array(z.string().max(300))
+    .max(6)
+    .optional()
+    .describe(
+        'Each part of the request the query cannot express, as a short phrase for the user'
+    );
+
 // No `execute`: the loop below checks each submission and decides whether to send it back.
 // jsonSchema() without a validator hands the input through as the model wrote it, so schema
 // problems reach the validator and come back to the model as repairable errors.
@@ -74,7 +82,9 @@ const SUBMIT_TOOLS = {
         description:
             'Submit the query in the DSL. The server validates it; on formatting errors, fix them and submit again.',
         inputSchema: jsonSchema(
-            toInputSchema(z.object({ query: OqlQuerySchema }))
+            toInputSchema(
+                z.object({ query: OqlQuerySchema, unsupported: Unsupported })
+            )
         ),
     }),
     oql: tool({
@@ -84,6 +94,7 @@ const SUBMIT_TOOLS = {
             type: 'object',
             properties: {
                 oql: { type: 'string', description: 'OQL, one track per line' },
+                unsupported: toInputSchema(Unsupported),
             },
             required: ['oql'],
             additionalProperties: false,
@@ -187,6 +198,171 @@ function domainChoiceWarnings(
     });
 }
 
+/** The query without the notes the model sometimes writes inside it instead of beside it. */
+function withoutNotes(query: any): unknown {
+    if (!query || typeof query !== 'object' || !('unsupported' in query))
+        return query;
+    const { unsupported, ...rest } = query;
+    return rest;
+}
+
+/** What the model said the query cannot express, wherever it wrote it. */
+function modelNotes(args: any): string[] {
+    const notes: unknown = args?.unsupported ?? args?.query?.unsupported;
+    return [
+        ...new Set(
+            (Array.isArray(notes) ? notes : [])
+                .filter((n): n is string => typeof n === 'string')
+                .map(n => n.trim().slice(0, 300))
+                .filter(Boolean)
+        ),
+    ].slice(0, 6);
+}
+
+/** The wizard's rejection of a request for something other than a query. */
+export const NOT_A_QUERY =
+    'The OQL wizard only builds queries that select samples by their alterations';
+
+/** Requests for an analysis or a data type OQL does not have, rejected without asking the model. */
+const ANALYSES: {
+    request: RegExp;
+    also?: RegExp;
+    unless?: RegExp;
+    message: string;
+}[] = [
+    { request: /\bcorrelat/i, message: 'it cannot run a correlation analysis' },
+    {
+        request: /\bco-?express/i,
+        message: 'it cannot run a co-expression analysis',
+    },
+    {
+        request: /\bdifferential(?:ly)?[- ]express/i,
+        message: 'it cannot run a differential expression analysis',
+    },
+    {
+        request: /\bsurvival\b|\bprognos/i,
+        message: 'it cannot run a survival analysis',
+    },
+    {
+        request: /\benrich(?:ment|ed)\b/i,
+        message: 'it cannot run an enrichment analysis',
+    },
+    {
+        request: /\bmethylat/i,
+        message: 'OQL has no methylation data',
+    },
+    {
+        request: /(?<!non[- ]?)\bfunctional\b[\s\S]*\bnon[- ]?function|\bnon[- ]?function[\s\S]*(?<!non[- ]?)\bfunctional\b/i,
+        message: 'it cannot compare functional with non-functional genes',
+    },
+    {
+        request: /\b(?:vs\.?|versus)\s|\bagainst\b/i,
+        unless: /[<>=]|\b(?:high|low|over|under|above|below|up|down)\w*\b/i,
+        also: /\b(?:mRNA|expression|protein)\b/i,
+        message: 'it cannot plot one data type against another',
+    },
+];
+
+/** Words asking for samples without an alteration. */
+const ABSENCE_RE = /\bwild[- ]?types?\b|\bWT\b|\bunaltered\b|\bun-?mutated\b|\bnot (?:[\w-]+ )?(?:mutated|mutant|altered)\b|\bnon[- ]?(?:[\w-]+ )?mutated\b/i;
+const WITHOUT_RE = /\b[Ww]ithout (?:any |an? )?(?:[A-Z][A-Z0-9-]* )?(?:mutations?|alterations?)\b/;
+
+export const WILD_TYPE_REJECTION =
+    'OQL does not support wild-type filtering: it selects samples that have an alteration, never samples without one. Query the gene instead: its unaltered samples are the wild-type ones.';
+
+/** Variants named by something other than a protein change: EGFRvIII, cDNA or genomic changes, dbSNP ids. */
+const NAMED_VARIANT_RE = /\b[A-Z][A-Z0-9-]*\s?[vV](?:I{1,3}|IV|VI{0,3})\b|\b[A-Z][A-Z0-9]*-V\d+\b|\bvariant (?:I{1,3}|IV|VI{0,3})\b|\b[cgn]\.[-*]?\d|\bchr(?:\d{1,2}|[XY]):\d|\brs\d{3,}\b/;
+
+/**
+ * The rejection for a request OQL cannot express at all (wild-type filtering, a variant named by
+ * something other than a protein change, an analysis), if it is one.
+ */
+export function fixedRejection(prompt: string): string | undefined {
+    if (ABSENCE_RE.test(prompt) || WITHOUT_RE.test(prompt))
+        return WILD_TYPE_REJECTION;
+    const variant = prompt.match(NAMED_VARIANT_RE);
+    if (variant) {
+        const name = prompt
+            .slice(variant.index)
+            .match(/^\S+(?:\s[vV]\S+)?/)![0]
+            .replace(/[.,;:]+$/, '');
+        return `OQL cannot select ${name}: it matches protein changes (such as BRAF V600E), mutation types, exons and copy-number levels, not variants named any other way.`;
+    }
+    const found = ANALYSES.find(
+        a =>
+            a.request.test(prompt) &&
+            (!a.also || a.also.test(prompt)) &&
+            !a.unless?.test(prompt)
+    );
+    return found && `${NOT_A_QUERY}: ${found.message}.`;
+}
+
+/** A rejection that asks the user to specify or choose something. */
+const ASKS_USER_RE = /\?|\bspecify\b|\bclarif|\bwhich\b|\bwhat (?:alteration|kind|type)/i;
+
+/**
+ * Parts of a request OQL cannot express that a request's words give away, each with a fixed note
+ * that replaces the model's own notes on the same topic.
+ */
+const UNEXPRESSIBLE: {
+    request: RegExp;
+    covered: RegExp;
+    note: string;
+    genes?: number;
+}[] = [
+    {
+        request: /\bAND\b|\bboth\b(?! alleles)|co-?occurr|\btogether with\b/,
+        genes: 2,
+        covered: /\bAND\b|both|co-?occur|together|any of/i,
+        note:
+            'co-occurrence: OQL shows samples altered in any of the tracks, not only those altered in all of them; the Mutual Exclusivity tab shows which alterations co-occur',
+    },
+    {
+        request: /\bbi-?allelic\b|\btwo hits?\b|\bone (?:hit|allele|copy)\b|\bboth alleles\b|\bzygosity\b|\bheterozygous mutation/i,
+        covered: /allel|hit|zygos|copy|two (?:mutations|alterations)/i,
+        note:
+            'allele counts: OQL cannot require two alterations in the same sample or tell one mutated allele from two',
+    },
+    {
+        request: /\bmedian\b/i,
+        covered: /median/i,
+        note:
+            'median: OQL compares z-scores, and z-score 0 is the mean, not the median',
+    },
+];
+
+/** The parts of the request the query cannot express, as warnings for the user. */
+function unsupportedNotes(args: any, prompt: string, dsl: OqlQuery): Issue[] {
+    const genes = new Set(genesInQuery(dsl)).size;
+    const found = UNEXPRESSIBLE.filter(
+        u => u.request.test(prompt) && genes >= (u.genes ?? 0)
+    );
+    const notes = modelNotes(args).filter(
+        n => !found.some(u => u.covered.test(n))
+    );
+    return [...notes, ...found.map(u => u.note)].map(n => ({
+        code: 'NOT_EXPRESSIBLE',
+        path: [],
+        message: `Not in the query: ${n}`,
+    }));
+}
+
+/** Official gene symbols the request names as written (not aliases), for questioning a rejection. */
+async function namedGenes(prompt: string, portal: string): Promise<string[]> {
+    const tokens = [
+        ...new Set(
+            [...prompt.matchAll(GENE_TOKEN_RE)]
+                .map(m => m[0])
+                .filter(
+                    t => !NOT_GENES.has(t) && !PROMPT_VARIANT_RE_SINGLE.test(t)
+                )
+        ),
+    ];
+    if (!tokens.length) return [];
+    const resolved = await resolveGenes(portal, tokens).catch(() => []);
+    return resolved.flatMap(r => (r.status === 'found' ? [r.hugo] : []));
+}
+
 /** Shown when the model ends without a query or a rejection of its own. */
 const GENERIC_REJECTION =
     'Could not turn this into a query. Please name the genes and the alterations you want, e.g. "KRAS G12C or STK11 truncating mutations".';
@@ -249,6 +425,51 @@ function writtenByUser(term: string | undefined, prompt: string): boolean {
     return words.has(term.toUpperCase()) && !NOT_GENES.has(term.toUpperCase());
 }
 
+/** Words that name each mutation class in a request. */
+const CLASS_WORDS: Record<string, RegExp> = {
+    MISSENSE: /missense/i,
+    NONSENSE: /nonsense|stop[- ]gain/i,
+    NONSTART: /non-?start|start/i,
+    NONSTOP: /non-?stop|stop[- ]loss|read-?through/i,
+    FRAMESHIFT: /frame-?shift|\bfs\b/i,
+    INFRAME: /in-?frame/i,
+    SPLICE: /splice|splicing/i,
+    TRUNC: /truncat|\bLoF\b|loss[- ]of[- ]function/i,
+    PROMOTER: /promoter/i,
+};
+
+/**
+ * Negated mutation classes ("MUT!=MISSENSE") the request never mentions: the model's reading of
+ * "not mutated", which OQL cannot express.
+ */
+function unaskedNegations(dsl: OqlQuery, prompt: string): Issue[] {
+    const out: Issue[] = [];
+    dsl.tracks.forEach((t, i) =>
+        (t.kind === 'gene'
+            ? [{ g: t, path: ['tracks', i] }]
+            : t.genes.map((g, j) => ({ g, path: ['tracks', i, 'genes', j] }))
+        ).forEach(({ g, path }) =>
+            g.alterations.forEach((a, k) => {
+                if (
+                    a.type !== 'mutation' ||
+                    !a.negate ||
+                    a.match?.by !== 'class' ||
+                    CLASS_WORDS[a.match.value]?.test(prompt) !== false
+                )
+                    return;
+                out.push({
+                    code: 'NEGATION_UNASKED',
+                    path: [...path, 'alterations', k],
+                    message: `MUT!=${a.match.value} selects ${
+                        g.gene
+                    } mutations other than ${a.match.value.toLowerCase()}, which the request does not mention. OQL cannot select samples without a mutation: leave the wild-type gene out and put it in "unsupported", or reject the request if no other alteration is asked for`,
+                });
+            })
+        )
+    );
+    return out;
+}
+
 const BARE_RESIDUE_RE = /^([GPAVLIMCFYWHKRQNEDST])(\d+)$/;
 
 /** Reads a protein_change that is only a residue ("V600") as the position match it means. */
@@ -281,7 +502,9 @@ async function check(
     domainsShown: DomainsShown
 ): Promise<Checked> {
     let candidate: unknown =
-        mode === 'dsl' ? residuesAsPositions(args?.query) : args?.query;
+        mode === 'dsl'
+            ? residuesAsPositions(withoutNotes(args?.query))
+            : args?.query;
     const warnings: Issue[] = [];
     if (mode === 'oql') {
         const parsed = parseOql(String(args?.oql ?? ''));
@@ -308,6 +531,10 @@ async function check(
     );
     if (v.valid && implausible.length)
         return { kind: 'repairable', errors: implausible, dsl: candidate };
+    const negations =
+        v.valid && v.dsl ? unaskedNegations(v.dsl, input.prompt) : [];
+    if (negations.length)
+        return { kind: 'repairable', errors: negations, dsl: candidate };
     // An unmatched domain goes back once with the gene's domain list; named again, the gene
     // does not have it.
     const unknownDomains = v.errors.filter(e => e.code === 'DOMAIN_UNKNOWN');
@@ -493,7 +720,10 @@ async function withDriftWarnings(
     warnings: Issue[],
     leftOut: string[] = []
 ): Promise<Issue[]> {
-    const skip = new Set(leftOut.map(t => t.toUpperCase()));
+    const noted = warnings
+        .filter(w => w.code === 'NOT_EXPRESSIBLE')
+        .flatMap(w => w.message.match(GENE_TOKEN_RE) ?? []);
+    const skip = new Set([...leftOut, ...noted].map(t => t.toUpperCase()));
     return [
         ...warnings,
         ...driftWarnings(input.prompt, oql, skip),
@@ -593,6 +823,17 @@ export async function translate(
     });
     let copyCountApproximated = false;
     const domainsShown: DomainsShown = new Map();
+    let rejectQuestioned = false;
+
+    const fixed = fixedRejection(input.prompt);
+    if (fixed) {
+        trace.push({
+            tool: REJECT_TOOL,
+            input: { message: fixed },
+            ok: true,
+        });
+        return { kind: 'rejected', message: fixed, trace, usage };
+    }
 
     for (let submits = 0; submits < MAX_SUBMITS; submits++) {
         const response = await generateText({
@@ -604,7 +845,7 @@ export async function translate(
             },
             messages,
             tools,
-            toolChoice: 'auto',
+            toolChoice: 'required',
             maxOutputTokens: 4096,
             // Deterministic decoding keeps benchmark runs comparable.
             temperature: 0,
@@ -615,6 +856,43 @@ export async function translate(
 
         const calls = response.toolCalls as ToolCallPart[];
         const reject = calls.find(c => c.toolName === REJECT_TOOL);
+        const rejection = String((reject?.input as any)?.message ?? '');
+        const questionable =
+            !!reject &&
+            !rejectQuestioned &&
+            submits < MAX_SUBMITS - 1 &&
+            !rejection.startsWith(NOT_A_QUERY);
+        const genes = questionable
+            ? await namedGenes(input.prompt, input.portal)
+            : [];
+        const asks = questionable && ASKS_USER_RE.test(rejection);
+        if (reject && (genes.length || asks)) {
+            rejectQuestioned = true;
+            trace.push({ tool: REJECT_TOOL, input: reject.input, ok: false });
+            messages.push(...response.response.messages);
+            messages.push({
+                role: 'tool',
+                content: calls.map(c =>
+                    toolResult(c, {
+                        accepted: false,
+                        errors: [
+                            {
+                                code: genes.length
+                                    ? 'NAMES_GENES'
+                                    : 'ASKS_USER',
+                                path: [],
+                                message: genes.length
+                                    ? `The request names ${genes.join(
+                                          ', '
+                                      )}, so it is not rejected. Call ${toolName} with the closest query over these genes, and list in "unsupported" each part of the request the query cannot express. Do not ask the user anything.`
+                                    : `A rejection cannot ask the user anything. If the request names a gene, family, complex, protein or pathway, call ${toolName} with the closest query over its genes (the bare genes when no alteration is named). Otherwise call ${REJECT_TOOL} again with one sentence saying what is missing.`,
+                            },
+                        ],
+                    })
+                ),
+            });
+            continue;
+        }
         if (reject) {
             const message =
                 String((reject.input as any)?.message ?? '').trim() ||
@@ -727,6 +1005,7 @@ export async function translate(
                 checked.dsl,
                 [
                     ...checked.warnings,
+                    ...unsupportedNotes(call.input, input.prompt, checked.dsl),
                     ...domainChoiceWarnings(checked.warnings, domainsShown),
                     ...(copyCountApproximated ||
                     asksForCopyCount(input.prompt, checked.dsl)
