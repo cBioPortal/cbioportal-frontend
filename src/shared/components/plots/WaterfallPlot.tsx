@@ -41,6 +41,9 @@ import LegendLabelComponent from './LegendLabelComponent';
 export interface IBaseWaterfallPlotData extends IValue1D {
     order?: number | undefined;
     offset?: number;
+    // On a log scale, `value` holds the plotted (log-transformed) position
+    // and this holds the original value.
+    untransformedValue?: number;
     fill?: string;
     fillOpacity?: number;
     stroke?: string;
@@ -528,14 +531,26 @@ export default class WaterfallPlot<
         const minValue = _.min(values) || 0;
         const logOffset = minValue < 0 ? Math.abs(minValue) + 0.0001 : 0;
 
+        // The bars start at the pivot. It isn't a data point, so on a log
+        // axis it isn't raised to the axis' lower bound; a pivot that can't
+        // be log-transformed puts the baseline at 0.
+        let baseline = offset;
+        if (logTransFormFunc) {
+            baseline = logTransFormFunc.fLogScaleUnbounded
+                ? logTransFormFunc.fLogScaleUnbounded(offset + logOffset)
+                : logTransFormFunc.fLogScale(offset, logOffset);
+            if (!Number.isFinite(baseline)) {
+                baseline = 0;
+            }
+        }
+
         // add offset to data points and log-transform when applicable
         _.each(dataPoints, (d: IBaseWaterfallPlotData) => {
-            d.offset = logTransFormFunc
-                ? logTransFormFunc.fLogScale(offset, logOffset)
-                : offset;
-            d.value = logTransFormFunc
-                ? logTransFormFunc.fLogScale(d.value, logOffset)
-                : d.value;
+            d.offset = baseline;
+            if (logTransFormFunc) {
+                d.untransformedValue = d.value;
+                d.value = logTransFormFunc.fLogScale(d.value, logOffset);
+            }
         });
 
         return dataPoints;
