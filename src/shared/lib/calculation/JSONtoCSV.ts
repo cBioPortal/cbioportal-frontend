@@ -12,7 +12,7 @@ export function convertToCSV(jsonArray: Array<T>, fieldsToKeep?: string[]) {
         .map(item => {
             return fieldsToKeep
                 ?.map(field => {
-                    return item[field as keyof T] || '';
+                    return item[field as keyof T] ?? '';
                 })
                 .join(',');
         })
