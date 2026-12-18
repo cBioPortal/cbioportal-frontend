@@ -270,7 +270,10 @@ import {
     StudyViewComparisonGroup,
 } from '../groupComparison/GroupComparisonUtils';
 import { LoadingPhase } from '../groupComparison/GroupComparisonLoading';
-import { sleepUntil } from '../../shared/lib/TimeUtils';
+import {
+    NEW_WINDOW_READY_TIMEOUT_MS,
+    sleepUntil,
+} from '../../shared/lib/TimeUtils';
 import ComplexKeyMap from '../../shared/lib/complexKeyDataStructures/ComplexKeyMap';
 import MobxPromiseCache from 'shared/lib/MobxPromiseCache';
 import { CancerGene } from 'oncokb-ts-api-client';
@@ -2369,13 +2372,26 @@ export class StudyViewPageStore
         );
 
         // wait until the new window has routingStore available, or its closed
-        await sleepUntil(() => {
-            return (
-                comparisonWindow.closed ||
-                (comparisonWindow.globalStores &&
-                    comparisonWindow.globalStores.appStore.appReady)
+        try {
+            await sleepUntil(
+                () => {
+                    return (
+                        comparisonWindow.closed ||
+                        (comparisonWindow.globalStores &&
+                            comparisonWindow.globalStores.appStore.appReady)
+                    );
+                },
+                100,
+                NEW_WINDOW_READY_TIMEOUT_MS
             );
-        });
+        } catch (e) {
+            // the new window never became ready: close it instead of leaving it
+            // on the loading page forever
+            if (comparisonWindow && !comparisonWindow.closed) {
+                comparisonWindow.close();
+            }
+            throw e;
+        }
 
         if (comparisonWindow.closed) {
             // cancel if the windows already closed

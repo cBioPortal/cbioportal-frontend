@@ -25,7 +25,10 @@ import { MakeMobxView } from '../../../shared/components/MobxView';
 import LoadingIndicator from '../../../shared/components/loadingIndicator/LoadingIndicator';
 import ErrorMessage from '../../../shared/components/ErrorMessage';
 import GroupCheckbox from './GroupCheckbox';
-import { sleepUntil } from '../../../shared/lib/TimeUtils';
+import {
+    NEW_WINDOW_READY_TIMEOUT_MS,
+    sleepUntil,
+} from '../../../shared/lib/TimeUtils';
 import { LoadingPhase } from '../GroupComparisonLoading';
 import _ from 'lodash';
 import { serializeEvent } from 'shared/lib/tracking';
@@ -418,9 +421,20 @@ export default class ComparisonGroupManager extends React.Component<
                             );
 
                             // wait until the new window has routingStore available
-                            await sleepUntil(
-                                () => !!(comparisonWindow as any).routingStore
-                            );
+                            try {
+                                await sleepUntil(
+                                    () =>
+                                        !!(comparisonWindow as any)
+                                            .routingStore,
+                                    100,
+                                    NEW_WINDOW_READY_TIMEOUT_MS
+                                );
+                            } catch (e) {
+                                // the new window never became ready: close it instead of
+                                // leaving it on the loading page forever
+                                comparisonWindow?.close();
+                                throw e;
+                            }
 
                             // save comparison session, and get id
                             const groups = getSelectedGroups(
