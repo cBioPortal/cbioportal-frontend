@@ -7,7 +7,6 @@ import { SHOW_ALL_PAGE_SIZE } from '../../../shared/components/paginationControl
 import { sortByClinicalAttributePriorityThenName } from '../../../shared/lib/SortUtils';
 import { DownloadControlOption, isUrl } from 'cbioportal-frontend-commons';
 import autobind from 'autobind-decorator';
-import { formatPercentValue } from 'cbioportal-utils';
 import { getServerConfig } from 'config/config';
 
 export interface IClinicalInformationPatientTableProps {
@@ -17,6 +16,22 @@ export interface IClinicalInformationPatientTableProps {
     showFilter?: boolean;
     showCopyDownload?: boolean;
     onSelectGenePanel?: (name: string) => void;
+}
+
+/**
+ * Rounds decimal values to one decimal place for display. Text, integers and
+ * values that would round to zero are shown as they are.
+ */
+export function formatClinicalValue(value: string): string {
+    if (value.trim() === '' || isNaN(value as any)) {
+        return value;
+    }
+    const parsed = parseFloat(value);
+    if (parsed === parseInt(value)) {
+        return value;
+    }
+    const rounded = parsed.toFixed(1);
+    return Number(rounded) === 0 ? value : rounded;
 }
 
 class PatientTable extends LazyMobXTable<IPatientRow> {}
@@ -30,23 +45,6 @@ export default class ClinicalInformationPatientTable extends React.Component<
     IClinicalInformationPatientTableProps,
     {}
 > {
-    private getDisplayValue(data: {
-        attribute: string;
-        value: string;
-    }): string {
-        if (isNaN(data.value as any)) {
-            return data.value;
-        } else {
-            const parsedFloat = parseFloat(data.value);
-            if (parsedFloat !== parseInt(data.value)) {
-                // the values formatted are not percentages in this case however the function cleanly rounds any float to 1 decimal place
-                return formatPercentValue(parsedFloat);
-            } else {
-                return data.value;
-            }
-        }
-    }
-
     @autobind handleClick(name: string) {
         if (this.props.onSelectGenePanel) {
             this.props.onSelectGenePanel(name);
@@ -123,9 +121,11 @@ export default class ClinicalInformationPatientTable extends React.Component<
                             } else if (data.attribute === 'Gene Panel') {
                                 return this.renderGenePanelLinks(data.value);
                             }
-                            return <span>{this.getDisplayValue(data)}</span>;
+                            return (
+                                <span>{formatClinicalValue(data.value)}</span>
+                            );
                         },
-                        download: data => this.getDisplayValue(data),
+                        download: data => data.value,
                         filter: (
                             data: IPatientRow,
                             filterString: string,
