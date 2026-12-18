@@ -44,6 +44,7 @@ import { PatientSurvival } from 'shared/model/PatientSurvival';
 import { calculateQValues } from 'shared/lib/calculation/BenjaminiHochbergFDRCalculator';
 import { logRankTest } from 'pages/resultsView/survival/logRankTest';
 import LeftTruncationCheckbox from 'shared/components/survival/LeftTruncationCheckbox';
+import { titleToFileName } from 'shared/lib/FilenameUtils';
 
 export interface ISurvivalProps {
     store: ComparisonStore;
@@ -739,9 +740,8 @@ export default class Survival extends React.Component<ISurvivalProps, {}> {
                                     xLabelWithoutEventTooltip={
                                         SURVIVAL_PLOT_X_LABEL_WITHOUT_EVENT_TOOLTIP
                                     }
-                                    fileName={survivalTitleText[key].replace(
-                                        ' ',
-                                        '_'
+                                    fileName={titleToFileName(
+                                        survivalTitleText[key]
                                     )}
                                     showCurveInTooltip={true}
                                     legendLabelComponent={

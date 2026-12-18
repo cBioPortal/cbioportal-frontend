@@ -88,6 +88,7 @@ import {
 import { StructVarGenePair } from 'pages/studyView/StructVarUtils';
 import { Modal } from 'react-bootstrap';
 import { GenericAssayDataType } from 'shared/lib/GenericAssayUtils/GenericAssayCommonUtils';
+import { titleToFileName } from 'shared/lib/FilenameUtils';
 
 export interface AbstractChart {
     toSVGDOMNode: () => Element;
@@ -1436,7 +1437,7 @@ export class ChartContainer extends React.Component<IChartContainerProps, {}> {
                                     },
                                 },
                             }}
-                            fileName={this.props.title.replace(' ', '_')}
+                            fileName={titleToFileName(this.props.title)}
                             // scatter the tick to avoid text overlaping on study view survival plots
                             yAxisTickCount={2}
                             xAxisTickCount={4}

@@ -3,10 +3,31 @@ import { assert } from 'chai';
 import {
     generateDownloadFilenamePrefixByStudies,
     generateDownloadFilenamePrefixByStudyIds,
+    titleToFileName,
 } from './FilenameUtils';
 import { CancerStudy } from 'cbioportal-ts-api-client';
 
 describe('FilenameUtils', () => {
+    describe('titleToFileName', () => {
+        it('replaces every space with an underscore', () => {
+            assert.equal(
+                titleToFileName('Disease Free Survival'),
+                'Disease_Free_Survival'
+            );
+        });
+
+        it('collapses runs of whitespace into one underscore', () => {
+            assert.equal(
+                titleToFileName('Overall  Survival\tStatus'),
+                'Overall_Survival_Status'
+            );
+        });
+
+        it('keeps a title without spaces unchanged', () => {
+            assert.equal(titleToFileName('OS'), 'OS');
+        });
+    });
+
     describe('generateDownloadFilenamePrefixByStudyIds', () => {
         it('Generates empty string for undefined or empty input', () => {
             assert.equal(generateDownloadFilenamePrefixByStudyIds(), '');

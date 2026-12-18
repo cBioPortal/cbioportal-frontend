@@ -21,3 +21,7 @@ export function generateDownloadFilenamePrefixByStudyIds(studyIds?: string[]) {
 
     return prefix;
 }
+
+export function titleToFileName(title: string) {
+    return title.trim().replace(/\s+/g, '_');
+}
