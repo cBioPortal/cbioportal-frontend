@@ -113,6 +113,9 @@ export interface IEmbeddingsPanelProps {
     // Cross-panel sample-identity filter; this panel contributes to it via onSetPanelHiddenSampleKeys.
     hiddenSampleKeys: Set<string>;
     onSetPanelHiddenSampleKeys: (keys: Set<string>) => void;
+    // Cross-panel selection exclusions; dimmed in highlight mode and removed in filter mode.
+    excludedSampleKeys: Set<string>;
+    onSetPanelExcludedSampleKeys: (keys: Set<string>) => void;
     onReportSampleCounts?: (info: {
         total: number;
         visible: number;
@@ -207,15 +210,20 @@ export class EmbeddingsPanel extends React.Component<
     private coloringGeneReactionDisposer?: () => void;
     private filterChangeReactionDisposer?: () => void;
     private hiddenSampleKeysReactionDisposer?: () => void;
+    private excludedSampleKeysReactionDisposer?: () => void;
     private sampleCountsReportReactionDisposer?: () => void;
     private tabActivityReactionDisposer?: () => void;
     private viewStateInitialized = false;
     private centerViewTimeoutId?: ReturnType<typeof setTimeout>;
+    private hiddenSampleKeysTimeoutId?: ReturnType<typeof setTimeout>;
+    private excludedSampleKeysTimeoutId?: ReturnType<typeof setTimeout>;
     // @observer makes `this.props` reactive as one unit, so any prop change was invalidating every computed; cache the never-changing store.
     private readonly store = this.props.store;
     // These DO need to stay reactive, so mirror them into their own observables, updated in componentDidUpdate.
     @observable.ref private hiddenSampleKeysMirror = this.props
         .hiddenSampleKeys;
+    @observable.ref private excludedSampleKeysMirror = this.props
+        .excludedSampleKeys;
     @observable.ref private hiddenQcCategoriesMirror = this.props
         .hiddenQcCategories;
     @observable.ref private tooltipFieldsMirror = this.props.tooltipFields;
@@ -290,7 +298,8 @@ export class EmbeddingsPanel extends React.Component<
                         }
                     }, 100);
                 }
-            }
+            },
+            { fireImmediately: true }
         );
 
         this.urlParameterReactionDisposer = reaction(
@@ -301,12 +310,18 @@ export class EmbeddingsPanel extends React.Component<
                 const clinicalAttributesReady = this.store.clinicalAttributes
                     .isComplete;
                 const urlWrapperReady = !!(this.store as any).urlWrapper;
+                const canResolveUrl =
+                    !this.store.customAttributes.isPending &&
+                    !this.store.queriedPhysicalStudyIds.isPending &&
+                    !this.isEmbeddingDataLoading &&
+                    (!this.urlNamesAGene || !this.store.allGenes.isPending);
 
                 return {
                     urlOption,
                     clinicalAttributesReady,
                     urlWrapperReady,
                     hasUrlParams: this.hasExistingURLParameters,
+                    canResolveUrl,
                 };
             },
             ({
@@ -314,6 +329,7 @@ export class EmbeddingsPanel extends React.Component<
                 clinicalAttributesReady,
                 urlWrapperReady,
                 hasUrlParams,
+                canResolveUrl,
             }) => {
                 if (!clinicalAttributesReady) {
                     return;
@@ -336,10 +352,17 @@ export class EmbeddingsPanel extends React.Component<
                     ) {
                         return;
                     }
+                    // Reset per-coloring state when URL navigation switches away from a previous coloring.
+                    if (this.selectedColoringOption) {
+                        this.gradientOverride = undefined;
+                        this.viewRange = undefined;
+                        this.categoryVisibility.reset();
+                        this.selectedCategories = new Set();
+                    }
                     this.selectedColoringOption = urlOption;
                 } else if (
                     !this.selectedColoringOption &&
-                    (!urlWrapperReady || !hasUrlParams)
+                    (!urlWrapperReady || !hasUrlParams || canResolveUrl)
                 ) {
                     // Only while nothing is chosen: this also fires when the
                     // attribute list grows, which must not undo a choice.
@@ -353,21 +376,36 @@ export class EmbeddingsPanel extends React.Component<
             { fireImmediately: true }
         );
 
-        // Tracks the resolved gene, not just its id: a suggested gene can be
-        // picked before the full gene list has loaded, and resolves once it
-        // arrives.
+        // Tracks resolved genes for both coloring and tooltip fields, keyed by panel so panels do not overwrite each other.
         this.coloringGeneReactionDisposer = reaction(
-            () =>
-                this.genes.find(
-                    g => g.entrezGeneId === this.selectedEntrezGeneId
-                ),
-            gene => {
+            () => {
+                const ids = new Set<number>();
+                if (this.selectedEntrezGeneId !== undefined) {
+                    ids.add(this.selectedEntrezGeneId);
+                }
+                this.tooltipFieldsMirror.forEach(field => {
+                    if (field.startsWith('gene_')) {
+                        const id = parseInt(field.slice('gene_'.length), 10);
+                        if (!isNaN(id)) {
+                            ids.add(id);
+                        }
+                    }
+                });
+                if (ids.size === 0) {
+                    return [];
+                }
+                return this.genes.filter(g => ids.has(g.entrezGeneId));
+            },
+            genes => {
                 if (!this.store.setColoringGenes) {
                     return;
                 }
-                this.store.setColoringGenes(gene ? [gene] : []);
+                this.store.setColoringGenes(
+                    genes,
+                    `panel-${this.props.panelIndex}`
+                );
             },
-            { fireImmediately: true }
+            { fireImmediately: true, equals: comparer.shallow }
         );
 
         this.driverAnnotationReactionDisposer = reaction(
@@ -404,10 +442,27 @@ export class EmbeddingsPanel extends React.Component<
         this.hiddenSampleKeysReactionDisposer = reaction(
             () => this.ownHiddenSampleKeys,
             keys => {
-                setTimeout(
-                    () => this.props.onSetPanelHiddenSampleKeys(keys),
-                    0
-                );
+                if (this.hiddenSampleKeysTimeoutId !== undefined) {
+                    clearTimeout(this.hiddenSampleKeysTimeoutId);
+                }
+                this.hiddenSampleKeysTimeoutId = setTimeout(() => {
+                    this.hiddenSampleKeysTimeoutId = undefined;
+                    this.props.onSetPanelHiddenSampleKeys(keys);
+                }, 0);
+            },
+            { fireImmediately: true }
+        );
+
+        this.excludedSampleKeysReactionDisposer = reaction(
+            () => this.localSelectionExcludedKeys,
+            keys => {
+                if (this.excludedSampleKeysTimeoutId !== undefined) {
+                    clearTimeout(this.excludedSampleKeysTimeoutId);
+                }
+                this.excludedSampleKeysTimeoutId = setTimeout(() => {
+                    this.excludedSampleKeysTimeoutId = undefined;
+                    this.props.onSetPanelExcludedSampleKeys(keys);
+                }, 0);
             },
             { fireImmediately: true }
         );
@@ -466,7 +521,16 @@ export class EmbeddingsPanel extends React.Component<
     componentDidUpdate(prevProps: IEmbeddingsPanelProps) {
         if (prevProps.isLockedToPrimary !== this.props.isLockedToPrimary) {
             if (this.props.isLockedToPrimary) {
-                this.adoptPrimaryViewState();
+                if (this.props.panelIndex === 1) {
+                    // Panel 1 publishes its current view so locking syncs other panels to it.
+                    if (this.viewStateInitialized) {
+                        this.props.onPrimaryViewStateChange(
+                            this.viewport.current
+                        );
+                    }
+                } else {
+                    this.adoptPrimaryViewState();
+                }
                 this.startLockPolling();
             } else {
                 this.stopLockPolling();
@@ -483,7 +547,9 @@ export class EmbeddingsPanel extends React.Component<
         if (
             this.props.isMapLocked &&
             this.props.sharedMapValue !== undefined &&
-            prevProps.sharedMapValue !== this.props.sharedMapValue
+            (prevProps.sharedMapValue !== this.props.sharedMapValue ||
+                !prevProps.isMapLocked) &&
+            this.selectedEmbeddingValue !== this.props.sharedMapValue
         ) {
             this.onEmbeddingChange({
                 value: this.props.sharedMapValue,
@@ -497,6 +563,9 @@ export class EmbeddingsPanel extends React.Component<
     private syncReactivePropMirrors(prevProps: IEmbeddingsPanelProps) {
         if (prevProps.hiddenSampleKeys !== this.props.hiddenSampleKeys) {
             this.hiddenSampleKeysMirror = this.props.hiddenSampleKeys;
+        }
+        if (prevProps.excludedSampleKeys !== this.props.excludedSampleKeys) {
+            this.excludedSampleKeysMirror = this.props.excludedSampleKeys;
         }
         if (prevProps.hiddenQcCategories !== this.props.hiddenQcCategories) {
             this.hiddenQcCategoriesMirror = this.props.hiddenQcCategories;
@@ -548,6 +617,7 @@ export class EmbeddingsPanel extends React.Component<
         const primary = this.props.primaryViewStateHolder.current;
         if (primary) {
             this.viewport.adopt(primary);
+            this.viewStateInitialized = true;
         }
     }
 
@@ -577,12 +647,22 @@ export class EmbeddingsPanel extends React.Component<
         if (this.hiddenSampleKeysReactionDisposer) {
             this.hiddenSampleKeysReactionDisposer();
         }
+        if (this.excludedSampleKeysReactionDisposer) {
+            this.excludedSampleKeysReactionDisposer();
+        }
         if (this.sampleCountsReportReactionDisposer) {
             this.sampleCountsReportReactionDisposer();
         }
         if (this.centerViewTimeoutId !== undefined) {
             clearTimeout(this.centerViewTimeoutId);
         }
+        if (this.hiddenSampleKeysTimeoutId !== undefined) {
+            clearTimeout(this.hiddenSampleKeysTimeoutId);
+        }
+        if (this.excludedSampleKeysTimeoutId !== undefined) {
+            clearTimeout(this.excludedSampleKeysTimeoutId);
+        }
+        this.store.setColoringGenes?.([], `panel-${this.props.panelIndex}`);
         this.stopLockPolling();
     }
 
@@ -592,6 +672,9 @@ export class EmbeddingsPanel extends React.Component<
     }
 
     private initializeDefaultColoring() {
+        if (this.hasExistingURLParameters) {
+            return;
+        }
         const defaultOption = this.getDefaultColoringOption();
         if (defaultOption) {
             this.selectedColoringOption = defaultOption;
@@ -902,6 +985,21 @@ export class EmbeddingsPanel extends React.Component<
     // are selected in the tooltip fields dropdown.
     @computed get tooltipGeneValueMaps(): Map<number, Map<string, string>> {
         const result = new Map<number, Map<string, string>>();
+        const geneIds: number[] = [];
+        this.tooltipFieldsMirror.forEach(field => {
+            if (!field.startsWith('gene_')) {
+                return;
+            }
+            const entrezGeneId = parseInt(field.slice('gene_'.length), 10);
+            if (!isNaN(entrezGeneId)) {
+                geneIds.push(entrezGeneId);
+            }
+        });
+        // Skip driver-annotation reads when no gene tooltip field is active.
+        if (geneIds.length === 0) {
+            return result;
+        }
+
         const driverSettings = this.store.driverAnnotationSettings;
         const driversAnnotated = driverSettings?.driversAnnotated || false;
         const plotsTabStore = this.store.plotsTabStore;
@@ -927,15 +1025,7 @@ export class EmbeddingsPanel extends React.Component<
 
         const allSamples = this.store.samples.result || [];
 
-        this.tooltipFieldsMirror.forEach(field => {
-            if (!field.startsWith('gene_')) {
-                return;
-            }
-            const entrezGeneId = parseInt(field.slice('gene_'.length), 10);
-            if (isNaN(entrezGeneId)) {
-                return;
-            }
-
+        geneIds.forEach(entrezGeneId => {
             const molecularData = getMolecularDataForGeneSync(
                 entrezGeneId,
                 this.store.plotsTabStore,
@@ -1001,10 +1091,24 @@ export class EmbeddingsPanel extends React.Component<
         );
     }
 
+    /** Whether the tooltip fields include a gene whose symbol needs the gene list. */
+    @computed private get tooltipNamesAGene(): boolean {
+        for (const field of this.tooltipFieldsMirror) {
+            if (field.startsWith('gene_')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Every gene in the portal - 3 MB of them - and nothing needs the list
-    // until the colour-by menu is reached for, or a link names one.
+    // until the colour-by menu or pinned tooltip is reached for, or a link names one.
     @computed get genes(): Gene[] {
-        if (!this.genesRequested && !this.urlNamesAGene) {
+        if (
+            !this.genesRequested &&
+            !this.urlNamesAGene &&
+            !this.tooltipNamesAGene
+        ) {
             return [];
         }
         const genesResult = this.store.allGenes;
@@ -1570,29 +1674,30 @@ export class EmbeddingsPanel extends React.Component<
 
     // MobX tracks props as one value, so a computed reading them directly is
     // rebuilt on every parent render. The tab renders from these computeds, so
-    // that would loop; this passes on only a change of the effect itself.
+    // that would loop; these two pass on only a change of their own value.
     @computed private get selectionEffect(): 'filter' | 'highlight' {
         return this.props.selectionEffect;
     }
 
-    // A hidden category is removed in either mode; a selection only removes
-    // its remainder in filter mode (highlight dims it instead).
-    // Shared with the other panels, so the page filter's exclusions stay
-    // out: a patient map keys a point by one of its samples, which another
-    // panel's sample-level exclusion would otherwise hide.
+    @computed private get hasOtherPanels(): boolean {
+        return this.props.panelCount > 1;
+    }
+
+    // Removed in every panel, whichever mode selections are in.
     @computed get ownHiddenSampleKeys(): Set<string> {
-        const keys = new Set<string>(this.hiddenCategoryKeys);
-        if (this.selectionEffect === 'filter') {
-            this.localSelectionExcludedKeys.forEach(key => keys.add(key));
-        }
-        return keys;
+        return new Set<string>(this.hiddenCategoryKeys);
     }
 
     @computed private get deemphasizedKeys(): Set<string> {
         if (this.selectionEffect !== 'highlight') {
             return new Set<string>();
         }
-        return this.excludedKeys;
+        if (!this.hasOtherPanels || this.excludedSampleKeysMirror.size === 0) {
+            return this.excludedKeys;
+        }
+        const keys = new Set<string>(this.excludedKeys);
+        this.excludedSampleKeysMirror.forEach(key => keys.add(key));
+        return keys;
     }
 
     // Shared by plotData/categoryCounts/categoryColors so all three agree
@@ -1654,18 +1759,26 @@ export class EmbeddingsPanel extends React.Component<
         if (processedData.length === 0) {
             return [];
         }
-        const pageFilteredKeys =
-            this.selectionEffect === 'filter'
-                ? this.storeExcludedKeys
+        const isFilterMode = this.selectionEffect === 'filter';
+        const pageFilteredKeys = isFilterMode
+            ? this.storeExcludedKeys
+            : new Set<string>();
+        const selectionFilteredKeys =
+            isFilterMode && this.hasOtherPanels
+                ? this.excludedSampleKeysMirror
                 : new Set<string>();
+        const ownSelectionFilteredKeys = isFilterMode
+            ? this.localSelectionExcludedKeys
+            : new Set<string>();
 
-        // hiddenSampleKeys is the cross-panel identity filter (filter mode
-        // only); hiddenQcCategories matches by name.
+        // hiddenSampleKeys hides categories in both modes; selection exclusions remove points in filter mode.
         return processedData.filter(point => {
             const label = point.displayLabel || '';
             const key = point.sampleId || point.patientId || '';
             return (
                 !this.hiddenSampleKeysMirror.has(key) &&
+                !selectionFilteredKeys.has(key) &&
+                !ownSelectionFilteredKeys.has(key) &&
                 !pageFilteredKeys.has(key) &&
                 !this.hiddenQcCategoriesMirror.has(label)
             );
@@ -2288,7 +2401,7 @@ export class EmbeddingsPanel extends React.Component<
             if (embeddingOption) {
                 this.selectedEmbeddingValue = selectedOption.value;
                 this.centerView();
-                this.viewStateInitialized = true;
+                this.viewStateInitialized = this.plotData.length > 0;
 
                 const urlWrapper = (this.store as any).urlWrapper;
                 if (urlWrapper) {
@@ -2326,6 +2439,7 @@ export class EmbeddingsPanel extends React.Component<
     @action.bound
     private pinPoint(point: EmbeddingPoint) {
         this.tooltipDataRequested = true;
+        this.genesRequested = true;
         this.pinnedPoint = point;
     }
 
@@ -2362,20 +2476,24 @@ export class EmbeddingsPanel extends React.Component<
         this.categoryVisibility.toggleAll(this.categoryCounts?.keys() ?? []);
     }
 
-    // The points a local selection leaves. plotData is already narrowed to
-    // this in filter mode, but not in highlight mode (a hidden category isn't
-    // even dimmed there).
+    // The in-cohort points left by every panel's local selection.
     @computed get locallySelectedPoints(): EmbeddingPlotPoint[] {
         if (this.plotData.length === 0 || !this.selectedEmbedding) {
             return [];
         }
-        const excludedKeys = this.localSelectionExcludedKeys;
-        if (excludedKeys.size === 0) {
-            return this.plotData;
-        }
+        const ownExcluded = this.localSelectionExcludedKeys;
+        const sharedExcluded = this.hasOtherPanels
+            ? this.excludedSampleKeysMirror
+            : undefined;
         return this.plotData.filter(p => {
+            if (p.isInCohort === false) {
+                return false;
+            }
             const key = p.sampleId || p.patientId;
-            return key ? !excludedKeys.has(key) : true;
+            if (!key) {
+                return true;
+            }
+            return !ownExcluded.has(key) && !sharedExcluded?.has(key);
         });
     }
 
@@ -2508,6 +2626,9 @@ export class EmbeddingsPanel extends React.Component<
         }
 
         const samplesForSelection = this.locallySelectedSamples;
+        if (samplesForSelection.length === 0) {
+            return false;
+        }
         const embeddingType = this.selectedEmbedding.data.embedding_type;
 
         if (embeddingType === 'samples') {
@@ -2641,10 +2762,12 @@ export class EmbeddingsPanel extends React.Component<
         const patientData = this.plotData;
         // Read here, in the panel's tracked render, rather than inside
         // renderControls: that callback runs in the visualization's render,
-        // which MobX doesn't track, so suggestions arriving after the menu
-        // first opens would never reach it.
+        // which MobX doesn't track, so values arriving after mount would never
+        // trigger a re-render.
         const suggestedGenes = this.geneColoringSuggestions;
         const pinnedColoringOptions = this.pinnedColoringOptions;
+        const mrnaDataExists = this.mrnaDataExists;
+        const isComparingSelections = this.isComparingSelections;
 
         const visualizationProps = {
             data: patientData,
@@ -2679,7 +2802,9 @@ export class EmbeddingsPanel extends React.Component<
                 .onToggleQcCategoryVisibility,
             showLegendHeaderAndConfiguration: this.props.panelIndex === 1,
             isFilterActive:
-                this.props.hiddenSampleKeys.size > 0 || this.hasLocalSelection,
+                this.props.hiddenSampleKeys.size > 0 ||
+                this.props.excludedSampleKeys.size > 0 ||
+                this.hasLocalSelection,
             selectionEffect: this.props.selectionEffect,
             legendCollapsed: this.legendCollapsed,
             onLegendCollapsedChange: this.onLegendCollapsedChange,
@@ -2740,7 +2865,7 @@ export class EmbeddingsPanel extends React.Component<
                     mutationTypeEnabled={this.mutationTypeEnabled}
                     copyNumberEnabled={this.copyNumberEnabled}
                     structuralVariantEnabled={this.structuralVariantEnabled}
-                    mrnaDataExists={this.mrnaDataExists}
+                    mrnaDataExists={mrnaDataExists}
                     mrnaEnabled={this.mrnaEnabled}
                     onMrnaToggle={this.onMrnaToggle}
                     onColoringSelectionChange={this.onColoringSelectionChange}
@@ -2752,7 +2877,7 @@ export class EmbeddingsPanel extends React.Component<
                     onRenameSelection={this.renameSelection}
                     onClearSelections={this.clearSelections}
                     onCompareSelections={this.compareSelections}
-                    isComparingSelections={this.isComparingSelections}
+                    isComparingSelections={isComparingSelections}
                     selectionsEmptyHint={
                         this.props.selectionMode === 'lasso'
                             ? 'Draw on the map to make one.'

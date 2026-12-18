@@ -66,10 +66,10 @@ export interface EmbeddingsPanelStore {
     currentTab: string;
 
     /**
-     * Told which gene the map is coloured by, for a store that preloads
-     * alteration data per gene rather than fetching it per gene on demand.
+     * Told which genes a panel or tooltip needs alteration data for, for a
+     * store that preloads per gene rather than fetching on demand.
      */
-    setColoringGenes?: (genes: Gene[]) => void;
+    setColoringGenes?: (genes: Gene[], sourceKey?: string) => void;
 
     /**
      * Genes worth colouring by, listed at the top of the colour-by menu so

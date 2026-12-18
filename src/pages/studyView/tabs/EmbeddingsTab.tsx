@@ -87,6 +87,12 @@ function mapParamName(panelIndex: number): string {
         : `embeddings_panel${panelIndex}_map`;
 }
 
+function legendCollapsedParamName(panelIndex: number): string {
+    return panelIndex === 1
+        ? 'embeddings_legend_collapsed'
+        : `embeddings_panel${panelIndex}_legend_collapsed`;
+}
+
 // Shared across all panels - a single URL param, not a per-panel slot.
 const TOOLTIP_FIELDS_PARAM = 'embeddings_tooltip_fields';
 
@@ -122,6 +128,19 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
     @computed private get sharedHiddenSampleKeys(): Set<string> {
         const result = new Set<string>();
         this.hiddenSampleKeysByPanel.forEach(keys => {
+            keys.forEach(key => result.add(key));
+        });
+        return result;
+    }
+    // Union of every panel's own selection exclusions (shared in both highlight and filter modes).
+    @observable.shallow private excludedSampleKeysByPanel = new Map<
+        number,
+        Set<string>
+    >();
+
+    @computed private get sharedExcludedSampleKeys(): Set<string> {
+        const result = new Set<string>();
+        this.excludedSampleKeysByPanel.forEach(keys => {
             keys.forEach(key => result.add(key));
         });
         return result;
@@ -173,6 +192,7 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
     private readonly panelGridRef = React.createRef<HTMLDivElement>();
     @observable private panelGridTop: number | undefined;
     private pageResizeObserver: ResizeObserver | undefined;
+    private urlCleanupTimeoutId?: ReturnType<typeof setTimeout>;
 
     // Increments on "Clear" - every panel resets its own filters in
     // response (see EmbeddingsPanel.componentDidUpdate).
@@ -272,10 +292,39 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
         }
     }
 
-    @action.bound
-    private onSetPanelHiddenSampleKeys(panelIndex: number, keys: Set<string>) {
+    @computed private get isLocalSelectionActive(): boolean {
+        return (
+            this.sharedHiddenSampleKeys.size > 0 ||
+            this.sharedExcludedSampleKeys.size > 0 ||
+            this.reportedHasLocalSelection
+        );
+    }
+
+    @computed private get isSelectionActive(): boolean {
+        return this.isLocalSelectionActive || this.reportedHasGlobalSelection;
+    }
+
+    // Reset filter mode whenever no selection remains so the next selection defaults to highlight.
+    private resetSelectionEffectIfInactive() {
+        if (
+            !this.isSelectionActive &&
+            this.sharedSelectionEffect !== 'highlight'
+        ) {
+            this.sharedSelectionEffect = 'highlight';
+        }
+    }
+
+    private setPanelKeyMapEntry(
+        map: Map<number, Set<string>>,
+        panelIndex: number,
+        keys: Set<string>
+    ) {
+        // Ignore stale deferred reports from panels that have already unmounted.
+        if (panelIndex > this.panelCount) {
+            return;
+        }
         // Content-equality check: the panel's computed can rebuild an identical-but-new Set, risking a self-sustaining loop.
-        const existing = this.hiddenSampleKeysByPanel.get(panelIndex);
+        const existing = map.get(panelIndex);
         if (existing && existing.size === keys.size) {
             let identical = true;
             for (const key of keys) {
@@ -288,7 +337,29 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
                 return;
             }
         }
-        this.hiddenSampleKeysByPanel.set(panelIndex, keys);
+        map.set(panelIndex, keys);
+        this.resetSelectionEffectIfInactive();
+    }
+
+    @action.bound
+    private onSetPanelHiddenSampleKeys(panelIndex: number, keys: Set<string>) {
+        this.setPanelKeyMapEntry(
+            this.hiddenSampleKeysByPanel,
+            panelIndex,
+            keys
+        );
+    }
+
+    @action.bound
+    private onSetPanelExcludedSampleKeys(
+        panelIndex: number,
+        keys: Set<string>
+    ) {
+        this.setPanelKeyMapEntry(
+            this.excludedSampleKeysByPanel,
+            panelIndex,
+            keys
+        );
     }
 
     @action.bound
@@ -306,6 +377,9 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
             cohortCount: number;
         }
     ) {
+        if (panelIndex > this.panelCount) {
+            return;
+        }
         const existing = this.selectionFlagsByPanel.get(panelIndex);
         if (
             !existing ||
@@ -318,13 +392,17 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
             });
         }
 
-        this.reportedTotalSampleCount = info.total;
-        this.reportedVisibleSampleCount = info.visible;
-        this.reportedHighlightedSampleCount = info.highlighted;
-        this.reportedEmbeddingSampleSize = info.embeddingSampleSize;
-        this.reportedEmbeddingDescription = info.embeddingDescription;
-        this.reportedEmbeddingType = info.embeddingType;
-        this.reportedCohortCount = info.cohortCount;
+        // Status bar summary counts follow panel 1, whose selection Make Global and handoff links act on.
+        if (panelIndex === 1) {
+            this.reportedTotalSampleCount = info.total;
+            this.reportedVisibleSampleCount = info.visible;
+            this.reportedHighlightedSampleCount = info.highlighted;
+            this.reportedEmbeddingSampleSize = info.embeddingSampleSize;
+            this.reportedEmbeddingDescription = info.embeddingDescription;
+            this.reportedEmbeddingType = info.embeddingType;
+            this.reportedCohortCount = info.cohortCount;
+        }
+        this.resetSelectionEffectIfInactive();
     }
 
     @computed private get unitLabel(): string {
@@ -416,6 +494,10 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
         const urlWrapper = (this.props.store as any).urlWrapper;
 
         if (targetCount > currentCount) {
+            if (this.urlCleanupTimeoutId !== undefined) {
+                clearTimeout(this.urlCleanupTimeoutId);
+                this.urlCleanupTimeoutId = undefined;
+            }
             if (urlWrapper) {
                 const updates: { [key: string]: any } = {};
                 for (let i = currentCount + 1; i <= targetCount; i++) {
@@ -441,14 +523,21 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
             }
             for (let i = targetCount + 1; i <= currentCount; i++) {
                 this.hiddenSampleKeysByPanel.delete(i);
+                this.excludedSampleKeysByPanel.delete(i);
                 this.selectionFlagsByPanel.delete(i);
             }
+            this.resetSelectionEffectIfInactive();
             if (urlWrapper) {
-                setTimeout(() => {
+                if (this.urlCleanupTimeoutId !== undefined) {
+                    clearTimeout(this.urlCleanupTimeoutId);
+                }
+                this.urlCleanupTimeoutId = setTimeout(() => {
+                    this.urlCleanupTimeoutId = undefined;
                     const updates: { [key: string]: any } = {};
-                    for (let i = targetCount + 1; i <= currentCount; i++) {
+                    for (let i = this.panelCount + 1; i <= MAX_PANELS; i++) {
                         updates[coloringParamName(i)] = undefined;
                         updates[mapParamName(i)] = undefined;
+                        updates[legendCollapsedParamName(i)] = undefined;
                     }
                     urlWrapper.updateURL(updates);
                 }, 0);
@@ -474,6 +563,10 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
     componentWillUnmount() {
         window.removeEventListener('resize', this.measurePanelGridTop);
         this.pageResizeObserver?.disconnect();
+        if (this.urlCleanupTimeoutId !== undefined) {
+            clearTimeout(this.urlCleanupTimeoutId);
+            this.urlCleanupTimeoutId = undefined;
+        }
     }
 
     @action.bound
@@ -555,6 +648,13 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
                                     keys
                                 )
                             }
+                            excludedSampleKeys={this.sharedExcludedSampleKeys}
+                            onSetPanelExcludedSampleKeys={keys =>
+                                this.onSetPanelExcludedSampleKeys(
+                                    panelIndex,
+                                    keys
+                                )
+                            }
                             onReportSampleCounts={info =>
                                 this.onReportSampleCounts(panelIndex, info)
                             }
@@ -583,12 +683,9 @@ export class EmbeddingsTab extends React.Component<IEmbeddingsTabProps, {}> {
 
     render() {
         // Clear/Make Global only apply to this local selection - a page-wide selection is handled elsewhere.
-        const isLocalSelectionActive =
-            this.sharedHiddenSampleKeys.size > 0 ||
-            this.reportedHasLocalSelection;
+        const isLocalSelectionActive = this.isLocalSelectionActive;
         // The Filter/Highlight toggle should also cover a page-wide selection.
-        const isSelectionActive =
-            isLocalSelectionActive || this.reportedHasGlobalSelection;
+        const isSelectionActive = this.isSelectionActive;
         const hasReportedCounts = this.hasReportedCounts;
         return (
             <div>

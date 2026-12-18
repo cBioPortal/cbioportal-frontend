@@ -79,8 +79,9 @@ describe('SelectionList', () => {
         assert.deepEqual(renamed, [[1, 'Cluster A']]);
     });
 
-    it('leaves the name alone on Escape', () => {
+    it('leaves the name alone on Escape and prevents bubbling to tooltip unpin', () => {
         const renamed: [number, string][] = [];
+        let prevented = false;
         const wrapper = mount(
             <SelectionList
                 {...makeProps({
@@ -90,8 +91,14 @@ describe('SelectionList', () => {
         );
         pencil(wrapper, 0).simulate('click');
         input(wrapper).simulate('change', { target: { value: 'Discarded' } });
-        input(wrapper).simulate('keydown', { key: 'Escape' });
+        input(wrapper).simulate('keydown', {
+            key: 'Escape',
+            preventDefault: () => {
+                prevented = true;
+            },
+        });
         assert.deepEqual(renamed, []);
+        assert.isTrue(prevented);
         assert.isFalse(input(wrapper).exists());
     });
 

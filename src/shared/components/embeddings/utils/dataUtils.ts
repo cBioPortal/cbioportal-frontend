@@ -15,13 +15,17 @@ export function calculateDataBounds(
         return { centerX: 0, centerY: 0, zoom: 0 };
     }
 
-    const xValues = data.map(d => d.x);
-    const yValues = data.map(d => d.y);
-
-    const minX = Math.min(...xValues);
-    const maxX = Math.max(...xValues);
-    const minY = Math.min(...yValues);
-    const maxY = Math.max(...yValues);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < data.length; i++) {
+        const { x, y } = data[i];
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+    }
 
     const centerX = (minX + maxX) / 2;
     const centerY = (minY + maxY) / 2;

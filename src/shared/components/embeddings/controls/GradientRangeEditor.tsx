@@ -260,6 +260,9 @@ export const GradientBarHandles: React.FC<GradientBarHandlesProps> = ({
     const layerRef = React.useRef<HTMLDivElement>(null);
     const draggingRef = React.useRef<HandleKey | null>(null);
     const valuesRef = React.useRef<RangeValues>({ min, mid, max });
+    // Keep latest ruler bounds in a ref so pointermove reads updated clip ranges.
+    const autoRangeRef = React.useRef({ autoMin, autoMax });
+    autoRangeRef.current = { autoMin, autoMax };
     // Avoids calling a stale onChange from a memoized closure.
     const onChangeRef = React.useRef(onChange);
     onChangeRef.current = onChange;
@@ -284,26 +287,36 @@ export const GradientBarHandles: React.FC<GradientBarHandlesProps> = ({
     const autoRange = autoMax - autoMin || 1;
     const toPct = (v: number) => clamp01((v - autoMin) / autoRange) * 100;
 
-    const valueAtClientX = (clientX: number): number => {
+    const valueAtClientX = React.useCallback((clientX: number): number => {
+        const { autoMin: curMin, autoMax: curMax } = autoRangeRef.current;
+        const curRange = curMax - curMin || 1;
         const layer = layerRef.current;
-        if (!layer) return autoMin;
+        if (!layer) return curMin;
         const rect = layer.getBoundingClientRect();
+        if (!(rect.width > 0)) return curMin;
         const t = clamp01((clientX - rect.left) / rect.width);
-        return autoMin + t * autoRange;
-    };
+        return curMin + t * curRange;
+    }, []);
 
     // Debounce commits during drag - a full-plot recolor is too expensive on every pointermove.
     const COMMIT_DEBOUNCE_MS = 150;
     const timeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+    const rafRef = React.useRef<number | null>(null);
     const pendingRef = React.useRef<RangeValues | null>(null);
 
     const commitNow = React.useCallback((next: RangeValues) => {
         pendingRef.current = null;
         onChangeRef.current(next);
+        if (rafRef.current !== null) {
+            cancelAnimationFrame(rafRef.current);
+        }
         // Let the re-render paint before clearing the busy indicator.
-        requestAnimationFrame(() =>
-            requestAnimationFrame(() => setIsBusy(false))
-        );
+        rafRef.current = requestAnimationFrame(() => {
+            rafRef.current = requestAnimationFrame(() => {
+                rafRef.current = null;
+                setIsBusy(false);
+            });
+        });
     }, []);
 
     const scheduleCommit = React.useCallback(
@@ -323,24 +336,26 @@ export const GradientBarHandles: React.FC<GradientBarHandlesProps> = ({
         [commitNow]
     );
 
-    const onPointerMove = React.useCallback((e: PointerEvent) => {
-        const handle = draggingRef.current;
-        if (!handle) return;
-        const value = valueAtClientX(e.clientX);
-        const current = valuesRef.current;
-        const next = { ...current };
-        if (handle === 'min') {
-            next.min = Math.min(value, current.mid);
-        } else if (handle === 'max') {
-            next.max = Math.max(value, current.mid);
-        } else {
-            next.mid = Math.max(current.min, Math.min(current.max, value));
-        }
-        valuesRef.current = next;
-        setLiveValues(next);
-        scheduleCommit(next);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    const onPointerMove = React.useCallback(
+        (e: PointerEvent) => {
+            const handle = draggingRef.current;
+            if (!handle) return;
+            const value = valueAtClientX(e.clientX);
+            const current = valuesRef.current;
+            const next = { ...current };
+            if (handle === 'min') {
+                next.min = Math.min(value, current.mid);
+            } else if (handle === 'max') {
+                next.max = Math.max(value, current.mid);
+            } else {
+                next.mid = Math.max(current.min, Math.min(current.max, value));
+            }
+            valuesRef.current = next;
+            setLiveValues(next);
+            scheduleCommit(next);
+        },
+        [scheduleCommit, valueAtClientX]
+    );
 
     const stopDragging = React.useCallback(() => {
         draggingRef.current = null;
@@ -356,8 +371,8 @@ export const GradientBarHandles: React.FC<GradientBarHandlesProps> = ({
         }
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', stopDragging);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [onPointerMove]);
+        window.removeEventListener('pointercancel', stopDragging);
+    }, [commitNow, onPointerMove]);
 
     const startDragging = (handle: HandleKey) => (e: React.PointerEvent) => {
         e.preventDefault();
@@ -366,14 +381,19 @@ export const GradientBarHandles: React.FC<GradientBarHandlesProps> = ({
         setActiveHandle(handle);
         window.addEventListener('pointermove', onPointerMove);
         window.addEventListener('pointerup', stopDragging);
+        window.addEventListener('pointercancel', stopDragging);
     };
 
     React.useEffect(() => {
         return () => {
             window.removeEventListener('pointermove', onPointerMove);
             window.removeEventListener('pointerup', stopDragging);
+            window.removeEventListener('pointercancel', stopDragging);
             if (timeoutRef.current != null) {
                 clearTimeout(timeoutRef.current);
+            }
+            if (rafRef.current !== null) {
+                cancelAnimationFrame(rafRef.current);
             }
         };
     }, [onPointerMove, stopDragging]);
