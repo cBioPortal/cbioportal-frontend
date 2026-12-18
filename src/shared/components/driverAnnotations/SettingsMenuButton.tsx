@@ -69,7 +69,7 @@ export default class SettingsMenuButton extends React.Component<
                             <span>
                                 This section defines which sources are
                                 considered to annotate driver variants in your
-                                data. Putative driver vs VUS setings apply to
+                                data. Putative driver vs VUS settings apply to
                                 every tab except{' '}
                                 <BoldedSpanList
                                     words={['Co-expression', 'CN Segments']}

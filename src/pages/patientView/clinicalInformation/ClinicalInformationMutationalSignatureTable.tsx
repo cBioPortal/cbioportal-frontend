@@ -83,7 +83,7 @@ export default class ClinicalInformationMutationalSignatureTable extends React.C
                     )}
                     {this.props.description == '' && (
                         <p style={{ fontSize: '12px' }}>
-                            No description annnotated in data
+                            No description annotated in data
                         </p>
                     )}
                     {this.props.url != '' && (
@@ -95,7 +95,7 @@ export default class ClinicalInformationMutationalSignatureTable extends React.C
                     )}
                     {this.props.url == '' && (
                         <p style={{ fontSize: '12px' }}>
-                            No url annnotated in data
+                            No url annotated in data
                         </p>
                     )}
                 </div>
