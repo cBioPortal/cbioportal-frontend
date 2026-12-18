@@ -1193,6 +1193,15 @@ export function getProteinChangeToMutationRowData(
     return _.keyBy(rowData, d => d.proteinChange);
 }
 
+// Counts follow the order of the groups. Don't iterate over the dictionary itself:
+// objects list integer-like keys (a group named "2") first, in ascending order.
+export function getProfiledPatientCounts(
+    groups: Pick<ComparisonGroup, 'name'>[],
+    groupToProfiledPatients: { [groupName: string]: string[] }
+): number[] {
+    return groups.map(group => groupToProfiledPatients[group.name].length);
+}
+
 export function getCountsByAttribute(
     mutationsGroupedByAttribute: _.Dictionary<{
         group: string;

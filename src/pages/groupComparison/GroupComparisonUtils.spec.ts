@@ -29,6 +29,7 @@ import {
     splitData,
     getDefaultGroupName,
     getGroupsDownloadData,
+    getProfiledPatientCounts,
 } from './GroupComparisonUtils';
 import deepEqualInAnyOrder from 'deep-equal-in-any-order';
 import ComplexKeySet from '../../shared/lib/complexKeyDataStructures/ComplexKeySet';
@@ -3414,6 +3415,41 @@ describe('GroupComparisonUtils', () => {
                     'sample3\tpatient2\tstudy1\tNo\tYes\tNo\n' +
                     'sample1\tpatient3\tstudy2\tNo\tYes\tYes\n' +
                     'sample2\tpatient3\tstudy2\tYes\tYes\tYes'
+            );
+        });
+    });
+
+    describe('getProfiledPatientCounts', () => {
+        const groupToProfiledPatients = {
+            High: ['p1', 'p2', 'p3', 'p4'],
+            '10': ['p1', 'p2', 'p3'],
+            '2': ['p4'],
+        };
+
+        it('returns the counts in group order', () => {
+            assert.deepEqual(
+                getProfiledPatientCounts(
+                    [{ name: '2' }, { name: '10' }],
+                    groupToProfiledPatients
+                ),
+                [1, 3]
+            );
+        });
+
+        it('does not swap the counts of groups with integer names', () => {
+            assert.deepEqual(
+                getProfiledPatientCounts(
+                    [{ name: '10' }, { name: '2' }],
+                    groupToProfiledPatients
+                ),
+                [3, 1]
+            );
+            assert.deepEqual(
+                getProfiledPatientCounts(
+                    [{ name: 'High' }, { name: '2' }],
+                    groupToProfiledPatients
+                ),
+                [4, 1]
             );
         });
     });
