@@ -43,6 +43,7 @@ import SurvivalPrefixTable, {
 import { PatientSurvival } from 'shared/model/PatientSurvival';
 import { calculateQValues } from 'shared/lib/calculation/BenjaminiHochbergFDRCalculator';
 import { logRankTest } from 'pages/resultsView/survival/logRankTest';
+import MultivariateSurvival from 'pages/resultsView/survival/MultivariateSurvival';
 import LeftTruncationCheckbox from 'shared/components/survival/LeftTruncationCheckbox';
 
 export interface ISurvivalProps {
@@ -548,6 +549,7 @@ export default class Survival extends React.Component<ISurvivalProps, {}> {
             this.props.store.patientSurvivals,
             this.props.store.patientSurvivalsWithoutLeftTruncation,
             this.props.store.activeStudiesClinicalAttributes,
+            this.props.store.activeSamplesNotOverlapRemoved,
             this.analysisGroupsComputations,
             this.props.store.overlapComputations,
             this.props.store.uidToGroup,
@@ -777,6 +779,23 @@ export default class Survival extends React.Component<ISurvivalProps, {}> {
                                     compactMode={false}
                                 />
                             </div>
+                            <MultivariateSurvival
+                                key={`multivariate_${key}`}
+                                patientSurvivals={value}
+                                analysisGroups={analysisGroups}
+                                patientToAnalysisGroups={
+                                    patientToAnalysisGroups
+                                }
+                                samples={
+                                    this.props.store
+                                        .activeSamplesNotOverlapRemoved.result!
+                                }
+                                clinicalAttributes={
+                                    this.props.store
+                                        .activeStudiesClinicalAttributes.result!
+                                }
+                                title={survivalTitleText[key]}
+                            />
                         </div>
                     );
                 } else {
