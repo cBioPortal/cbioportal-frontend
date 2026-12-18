@@ -687,6 +687,9 @@ importers:
       victory:
         specifier: 30.0.0
         version: 30.0.0
+      victory-core:
+        specifier: 30.6.1
+        version: 30.6.1
       webpack:
         specifier: ^5.101.3
         version: 5.106.1(webpack-cli@6.0.1)

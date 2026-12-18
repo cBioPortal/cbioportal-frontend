@@ -48,6 +48,10 @@ import LegendDataComponent from './LegendDataComponent';
 import LegendLabelComponent from './LegendLabelComponent';
 import { PQValueLabel } from 'shared/components/plots/MultipleCategoryBarPlot';
 import { SampleIdsForPatientIds } from './PlotsTabTypes';
+import BatchedScatterPoints, {
+    BATCHED_SCATTER_THRESHOLD,
+    ScatterPointModel,
+} from './BatchedScatterPoints';
 
 export interface IBaseBoxScatterPlotPoint {
     value: number;
@@ -625,7 +629,6 @@ export default class BoxScatterPlot<
         } else {
             this.samplesInLineHover = [];
         }
-        console.log(this.samplesInLineHover);
     }
 
     @computed get lineHovered() {
@@ -781,6 +784,7 @@ export default class BoxScatterPlot<
         let categoryAxis: 'x' | 'y' = this.props.horizontal ? 'y' : 'x';
         const data: (D & { x: number; y: number })[] = [];
         const highlightedData: (D & { x: number; y: number })[] = [];
+        const highlightedSamples = new Set(this.props.highlightedSamples);
         for (let i = 0; i < this.props.data.length; i++) {
             const categoryCoord = this.categoryCoord(i);
             for (const d of this.props.data[i].data) {
@@ -789,7 +793,7 @@ export default class BoxScatterPlot<
                     [categoryAxis]: categoryCoord,
                 } as { x: number; y: number });
 
-                if (this.props.highlightedSamples?.includes(d.sampleId)) {
+                if (highlightedSamples.has(d.sampleId)) {
                     highlightedData.push(dataPoint);
                 } else {
                     data.push(dataPoint);
@@ -925,23 +929,41 @@ export default class BoxScatterPlot<
     @computed get patientLinePlotData() {
         const patientDataForLinePlot: { [patientId: string]: any[] } = {};
 
-        if (this.props.renderLinePlot && this.props.samplesForPatients) {
-            this.props.samplesForPatients.forEach(patientObject => {
-                Object.keys(patientObject).forEach(patientId => {
-                    const sampleIds: string[] = patientObject[patientId];
-                    patientDataForLinePlot[patientId] = [];
+        const { samplesForPatients } = this.props;
+        if (
+            this.props.renderLinePlot &&
+            samplesForPatients &&
+            samplesForPatients.length > 0
+        ) {
+            // keyed by patient first, so a repeated patient is listed once
+            const sampleIdsByPatient: { [patientId: string]: string[] } = {};
+            // one at a time, as spreading a large cohort overflows the stack
+            for (const patientObject of samplesForPatients) {
+                Object.assign(sampleIdsByPatient, patientObject);
+            }
 
-                    this.scatterPlotData.forEach(dataWithAppearance => {
-                        dataWithAppearance.data.forEach(sampleArray => {
-                            if (sampleIds.includes(sampleArray.sampleId)) {
-                                patientDataForLinePlot[patientId].push(
-                                    sampleArray
-                                );
-                            }
-                        });
-                    });
-                });
-            });
+            // studies can share sample ids, so a sample can have several patients
+            const patientsBySampleId = new Map<string, string[]>();
+            for (const patientId of Object.keys(sampleIdsByPatient)) {
+                patientDataForLinePlot[patientId] = [];
+                for (const sampleId of _.uniq(sampleIdsByPatient[patientId])) {
+                    const patients = patientsBySampleId.get(sampleId);
+                    if (patients) {
+                        patients.push(patientId);
+                    } else {
+                        patientsBySampleId.set(sampleId, [patientId]);
+                    }
+                }
+            }
+            for (const bucket of this.scatterPlotData) {
+                for (const point of bucket.data) {
+                    for (const patientId of patientsBySampleId.get(
+                        point.sampleId
+                    ) || []) {
+                        patientDataForLinePlot[patientId].push(point);
+                    }
+                }
+            }
         }
         return patientDataForLinePlot;
     }
@@ -974,6 +996,34 @@ export default class BoxScatterPlot<
             this.removingLines = false;
         }
         return null;
+    }
+
+    // created once so that a pending tooltip dismissal can be cancelled
+    private batchedPointHandlers?: {
+        onPointOver: (point: ScatterPointModel<D>) => void;
+        onPointOut: () => void;
+    };
+
+    private get batchedPointEvents() {
+        if (!this.batchedPointHandlers) {
+            const {
+                onMouseOver,
+                onMouseOut,
+            } = this.mouseEvents[0].eventHandlers;
+            this.batchedPointHandlers = {
+                onPointOver: point => onMouseOver()[0].mutation(point),
+                onPointOut: () => onMouseOut()[0].mutation(),
+            };
+        }
+        return this.batchedPointHandlers;
+    }
+
+    @computed get useBatchedPoints() {
+        const numPoints = _.sumBy(this.props.data, box => box.data.length);
+        return (
+            numPoints > BATCHED_SCATTER_THRESHOLD &&
+            !this.props.customSamplePointComponent
+        );
     }
 
     @autobind
@@ -1127,7 +1177,19 @@ export default class BoxScatterPlot<
                                             />
                                         )
                                 )}
-                            {this.scatterPlotData.map(dataWithAppearance => {
+                            {this.useBatchedPoints && (
+                                <BatchedScatterPoints<any>
+                                    buckets={this.scatterPlotData}
+                                    x={this.scatterPlotX}
+                                    y={this.scatterPlotY}
+                                    size={this.scatterPlotSize}
+                                    {...this.batchedPointEvents}
+                                />
+                            )}
+                            {(this.useBatchedPoints
+                                ? []
+                                : this.scatterPlotData
+                            ).map(dataWithAppearance => {
                                 const useCustomDataComponent =
                                     this.props.customSamplePointComponent &&
                                     this.props.highlightedSamples?.includes(

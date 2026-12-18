@@ -2,9 +2,54 @@ import { assert } from 'chai';
 import {
     computeCorrelationPValue,
     getDeterministicRandomNumber,
+    separateScatterDataByAppearance,
 } from './PlotUtils';
 
 describe('PlotUtils', () => {
+    describe('separateScatterDataByAppearance', () => {
+        it('keeps infinite, NaN and missing sort values apart', () => {
+            const values = [-Infinity, Infinity, NaN, undefined, null];
+            const buckets = separateScatterDataByAppearance(
+                values.map(z => ({ z })),
+                'red',
+                'black',
+                1,
+                1,
+                1,
+                'circle',
+                [d => d.z]
+            );
+            assert.equal(buckets.length, values.length);
+        });
+
+        it('groups data by appearance and sorts the groups', () => {
+            const data = [
+                { fill: 'red', z: 2 },
+                { fill: 'blue', z: 1 },
+                { fill: 'red', z: 2 },
+                { fill: 'red', z: 0 },
+            ];
+            const buckets = separateScatterDataByAppearance(
+                data,
+                d => d.fill,
+                'black',
+                1,
+                1,
+                1,
+                'circle',
+                [d => d.z]
+            );
+            assert.deepEqual(
+                buckets.map(b => [b.fill, b.data]),
+                [
+                    ['red', [data[3]]],
+                    ['blue', [data[1]]],
+                    ['red', [data[0], data[2]]],
+                ]
+            );
+        });
+    });
+
     describe('getDeterministicRandomNumber', () => {
         it('returns numbers between specified range', () => {
             for (let i = 0; i < 100; i++) {

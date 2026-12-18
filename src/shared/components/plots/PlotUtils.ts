@@ -393,8 +393,10 @@ export function separateScatterDataByAppearance<D>(
         d_strokeOpacity: number,
         d_fillOpacity: number,
         d_symbol: string,
-        d_sortBy: any[],
-        bucketFound: boolean;
+        d_sortBy: any[];
+
+    // buckets by appearance, for constant time lookup per datum
+    const bucketsByKey = new Map<string, typeof buckets[0]>();
 
     for (const datum of data) {
         // compute appearance for datum
@@ -415,29 +417,27 @@ export function separateScatterDataByAppearance<D>(
         d_symbol = typeof symbol === 'function' ? symbol(datum) : symbol;
         d_sortBy = zIndexSortBy ? zIndexSortBy.map(f => f(datum)) : [1];
 
-        // look for existing bucket to put datum
-        bucketFound = false;
-        for (const bucket of buckets) {
-            if (
-                bucket.fill === d_fill &&
-                bucket.stroke === d_stroke &&
-                bucket.strokeWidth === d_strokeWidth &&
-                bucket.strokeOpacity === d_strokeOpacity &&
-                bucket.fillOpacity === d_fillOpacity &&
-                bucket.symbol === d_symbol &&
-                _.isEqual(bucket.sortBy, d_sortBy)
-            ) {
-                // if bucket with matching appearance exists, add to bucket
-                bucket.data.push(datum);
-                // mark bucket has been found so we dont need to add a bucket
-                bucketFound = true;
-                break;
-            }
-        }
-        if (!bucketFound) {
-            // if no bucket found, add bucket, and put datum in it
-            buckets.push({
-                data: [datum],
+        const key = JSON.stringify(
+            [
+                d_fill,
+                d_stroke,
+                d_strokeWidth,
+                d_strokeOpacity,
+                d_fillOpacity,
+                d_symbol,
+                d_sortBy,
+            ],
+            // JSON would turn each of these into null
+            (_key, value) =>
+                value === undefined ||
+                (typeof value === 'number' && !isFinite(value))
+                    ? `__${value}`
+                    : value
+        );
+        let bucket = bucketsByKey.get(key);
+        if (!bucket) {
+            bucket = {
+                data: [],
                 fill: d_fill,
                 stroke: d_stroke,
                 strokeWidth: d_strokeWidth,
@@ -445,8 +445,11 @@ export function separateScatterDataByAppearance<D>(
                 fillOpacity: d_fillOpacity,
                 symbol: d_symbol,
                 sortBy: d_sortBy,
-            });
+            };
+            bucketsByKey.set(key, bucket);
+            buckets.push(bucket);
         }
+        bucket.data.push(datum);
     }
 
     if (zIndexSortBy) {
