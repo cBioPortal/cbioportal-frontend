@@ -315,9 +315,15 @@ export default class ResultsViewMutationMapper extends MutationMapper<
         const namespaceColumnNames = extractColumnNames(
             this.props.store.namespaceColumnConfig
         );
-        return _.concat(
-            ResultsViewMutationTable.defaultProps.columns,
-            namespaceColumnNames
+        const clinicalAttributeColumnNames = (
+            this.props.store.mutationsTabClinicalAttributes.result || []
+        ).map(attribute => attribute.clinicalAttributeId);
+        return _.uniq(
+            _.concat(
+                ResultsViewMutationTable.defaultProps.columns,
+                namespaceColumnNames,
+                clinicalAttributeColumnNames
+            )
         );
     }
 
