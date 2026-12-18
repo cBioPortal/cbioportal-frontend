@@ -242,6 +242,22 @@ describe('ExonUtils', () => {
                 'Third exon ends at 165, which should be 3rd nucleotide of amino acid 165th. No index needed to calculate end position.'
             );
         });
+
+        it('handles exon boundaries on a codon boundary when the summed lengths are not exact', () => {
+            // BRAF (ENST00000288602) exon 15 ends at the 3rd nucleotide of amino acid 620,
+            // but adding up the exon lengths gives 619.9999999999999
+            const brafExon15End = 580.3333333333333 + 39.666666666666664;
+
+            assert.deepEqual(formatExonLocation(brafExon15End), {
+                nucleotideLocation: 3,
+                aminoAcidLocation: 620,
+            });
+
+            assert.deepEqual(formatExonLocation(brafExon15End, 15), {
+                nucleotideLocation: 1,
+                aminoAcidLocation: 621,
+            });
+        });
     });
     describe('formatExonLength', () => {
         it('generate exon length description', () => {

@@ -92,27 +92,30 @@ export function formatExonLocation(
     exonLocation: number,
     index?: number
 ): ExonLocation {
-    const numNucleotidesOver = Math.round(exonLocation * 3) % 3;
+    // exon locations are sums of fractional lengths (e.g. 619.9999999999999 instead of 620),
+    // so count whole nucleotides instead of flooring the location
+    const numNucleotides = Math.round(exonLocation * 3);
+    const numNucleotidesOver = numNucleotides % 3;
+    const numCompleteAminoAcids = (numNucleotides - numNucleotidesOver) / 3;
     // first exon starts at 1st nucleotide of amino acid 1
     if (index === 0) {
         return { nucleotideLocation: 1, aminoAcidLocation: 1 };
     } else if (index !== 0 && index !== undefined) {
         // exon start location should be next nucleotide from previous end location
-        // we should use floor() to get integer part 'x' from 'x.zzzzzzz'(e.g. 4.333333), use round() will get 'x+1' sometimes
         if (numNucleotidesOver === 0) {
             return {
                 nucleotideLocation: 1,
-                aminoAcidLocation: Math.floor(exonLocation) + 1,
+                aminoAcidLocation: numCompleteAminoAcids + 1,
             };
         } else if (numNucleotidesOver === 1) {
             return {
                 nucleotideLocation: 2,
-                aminoAcidLocation: Math.floor(exonLocation) + 1,
+                aminoAcidLocation: numCompleteAminoAcids + 1,
             };
         } else {
             return {
                 nucleotideLocation: 3,
-                aminoAcidLocation: Math.floor(exonLocation) + 1,
+                aminoAcidLocation: numCompleteAminoAcids + 1,
             };
         }
     } else {
@@ -120,17 +123,17 @@ export function formatExonLocation(
         if (numNucleotidesOver === 0) {
             return {
                 nucleotideLocation: 3,
-                aminoAcidLocation: Math.floor(exonLocation),
+                aminoAcidLocation: numCompleteAminoAcids,
             };
         } else if (numNucleotidesOver === 1) {
             return {
                 nucleotideLocation: 1,
-                aminoAcidLocation: Math.floor(exonLocation) + 1,
+                aminoAcidLocation: numCompleteAminoAcids + 1,
             };
         } else {
             return {
                 nucleotideLocation: 2,
-                aminoAcidLocation: Math.floor(exonLocation) + 1,
+                aminoAcidLocation: numCompleteAminoAcids + 1,
             };
         }
     }
