@@ -70,6 +70,7 @@ import {
     isLimitValueGenericAssayProfileSelected,
     showWaterfallPlot,
     getOption,
+    datumHasMutationMatching,
 } from './PlotsTabUtils';
 import {
     ClinicalAttribute,
@@ -3594,7 +3595,7 @@ export default class PlotsTab extends React.Component<IPlotsTabProps, {}> {
             let mutationMatch = false;
             for (const word of searchMutationWords) {
                 mutationMatch =
-                    mutationMatch || this.fDatumHasMutation(d, word);
+                    mutationMatch || datumHasMutationMatching(d, word);
                 if (mutationMatch) {
                     break;
                 }
@@ -3619,17 +3620,6 @@ export default class PlotsTab extends React.Component<IPlotsTabProps, {}> {
         };
     }
 
-    private fDatumHasMutation = (d: IPlotSampleData, word: string) => {
-        const searchWordRegex = new RegExp(word, 'i');
-        return (
-            !!word &&
-            !!d.mutations.find(
-                m =>
-                    !!(m.proteinChange && searchWordRegex.test(m.proteinChange))
-            )
-        );
-    };
-
     @computed get showMutationNotFoundMessage(): boolean {
         let showMessage = false;
         if (
@@ -3642,7 +3632,7 @@ export default class PlotsTab extends React.Component<IPlotsTabProps, {}> {
                 const dataPoints = this.waterfallPlotData.result!.data;
                 if (
                     _.some(dataPoints, (d: any) =>
-                        this.fDatumHasMutation(d, word)
+                        datumHasMutationMatching(d, word)
                     )
                 ) {
                     showMessage = false;
