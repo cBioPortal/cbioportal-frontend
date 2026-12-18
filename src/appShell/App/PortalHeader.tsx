@@ -14,6 +14,12 @@ import { Dropdown } from 'react-bootstrap';
 import { DataAccessTokensDropdown } from '../../shared/components/dataAccessTokens/DataAccessTokensDropdown';
 import { getLoadConfig, getServerConfig } from 'config/config';
 import FontAwesome from 'react-fontawesome';
+import FeatureFlagsModal from '../../shared/components/featureFlags/FeatureFlagsModal';
+import { hasManageableFeatureFlags } from '../../shared/featureFlags';
+import {
+    RECENT_RELEASES,
+    isRecentReleaseVisible,
+} from '../../shared/recentReleases';
 
 @observer
 export default class PortalHeader extends React.Component<
@@ -23,6 +29,7 @@ export default class PortalHeader extends React.Component<
         navCollapsed: boolean;
         navMenuOpen: boolean;
         instituteLogoLoaded: boolean;
+        featureFlagsModalOpen: boolean;
     }
 > {
     state = {
@@ -30,6 +37,7 @@ export default class PortalHeader extends React.Component<
         navCollapsed: false,
         navMenuOpen: false,
         instituteLogoLoaded: false,
+        featureFlagsModalOpen: false,
     };
 
     private headerRef = React.createRef<HTMLElement>();
@@ -91,6 +99,16 @@ export default class PortalHeader extends React.Component<
         this.setState({ instituteLogoLoaded: true });
 
     private closeNavMenu = () => this.setState({ navMenuOpen: false });
+
+    private hasFeatureFlagsModalContent() {
+        const appName = getServerConfig().app_name;
+        return (
+            hasManageableFeatureFlags(appName) ||
+            RECENT_RELEASES.some(release =>
+                isRecentReleaseVisible(release, appName)
+            )
+        );
+    }
 
     private handleDatDropdownToggle = (isOpen: boolean) => {
         if (isOpen) {
@@ -300,6 +318,33 @@ export default class PortalHeader extends React.Component<
                     {!this.state.navCollapsed && this.renderNav()}
                 </div>
                 <div id="rightHeaderContent">
+                    <If condition={this.hasFeatureFlagsModalContent()}>
+                        <button
+                            id="feature-flags-icon"
+                            type="button"
+                            title="Experimental features available"
+                            aria-label="Experimental features"
+                            onClick={() =>
+                                this.setState({
+                                    featureFlagsModalOpen: true,
+                                })
+                            }
+                        >
+                            <FontAwesome name="flask" />
+                        </button>
+                    </If>
+                    <If condition={this.state.featureFlagsModalOpen}>
+                        <FeatureFlagsModal
+                            featureFlagStore={
+                                this.props.appStore.featureFlagStore
+                            }
+                            onHide={() =>
+                                this.setState({
+                                    featureFlagsModalOpen: false,
+                                })
+                            }
+                        />
+                    </If>
                     <If
                         condition={
                             !getLoadConfig().hide_login &&
