@@ -30,6 +30,7 @@ import {
     GENE_FILTER_QUERY_DEFAULTS,
     geneFilterQueryFromOql,
     geneFilterQueryToOql,
+    removeQueryFromFilterGroups,
     generateCategoricalData,
     generateMatrixByLayout,
     generateNumericalData,
@@ -90,6 +91,7 @@ import {
     ClinicalAttribute,
     ClinicalData,
     DataFilterValue,
+    GeneFilterQuery,
     MolecularProfile,
     Sample,
     StudyViewFilter,
@@ -123,6 +125,8 @@ import { SingleGeneQuery } from 'shared/lib/oql/oql-parser';
 import { COMMON_GENERIC_ASSAY_PROPERTY } from 'shared/lib/GenericAssayUtils/GenericAssayCommonUtils';
 import {
     oqlQueryToStructVarGenePair,
+    StructuralVariantFilterQueryFromOql,
+    structVarFilterQueryToOql,
     updateStructuralVariantQuery,
 } from 'pages/studyView/StructVarUtils';
 import {
@@ -5113,6 +5117,62 @@ describe('StudyViewUtils', () => {
                     { ...chartSetting1, id: 'CANCER_TYPE' },
                     { ...chartSetting2, id: 'SAMPLE_TYPE' },
                 ]
+            );
+        });
+    });
+
+    describe('removeQueryFromFilterGroups', () => {
+        const toOql = (groups: GeneFilterQuery[][]) =>
+            groups.map(group => group.map(geneFilterQueryToOql));
+        const geneGroups = [
+            [
+                geneFilterQueryFromOql('EGFR:AMP'),
+                geneFilterQueryFromOql('ERBB2:AMP'),
+                geneFilterQueryFromOql('EGFR:HOMDEL'),
+            ],
+            [geneFilterQueryFromOql('MYC:AMP')],
+        ];
+
+        it('keeps other genes with the same alteration and other alterations of the gene', () => {
+            assert.deepEqual(
+                toOql(
+                    removeQueryFromFilterGroups(
+                        geneGroups,
+                        'EGFR:AMP',
+                        geneFilterQueryToOql
+                    )
+                ),
+                [['ERBB2:AMP', 'EGFR:HOMDEL'], ['MYC:AMP']]
+            );
+        });
+
+        it('drops a group when its last query is removed', () => {
+            assert.deepEqual(
+                toOql(
+                    removeQueryFromFilterGroups(
+                        geneGroups,
+                        'MYC:AMP',
+                        geneFilterQueryToOql
+                    )
+                ),
+                [['EGFR:AMP', 'ERBB2:AMP', 'EGFR:HOMDEL']]
+            );
+        });
+
+        it('keeps other structural variants that share a gene', () => {
+            const [eml4Alk, kif5bAlk, eml4Ret] = [
+                'EML4::ALK',
+                'KIF5B::ALK',
+                'EML4::RET',
+            ].map(genes => StructuralVariantFilterQueryFromOql(genes));
+
+            assert.deepEqual(
+                removeQueryFromFilterGroups(
+                    [[eml4Alk, kif5bAlk, eml4Ret]],
+                    structVarFilterQueryToOql(eml4Alk),
+                    structVarFilterQueryToOql
+                ),
+                [[kif5bAlk, eml4Ret]]
             );
         });
     });

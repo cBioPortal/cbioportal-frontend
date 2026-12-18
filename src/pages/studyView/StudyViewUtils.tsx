@@ -3703,6 +3703,21 @@ export function geneFilterQueryToOql(query: GeneFilterQuery): string {
 }
 
 /**
+ * Removes a query from a filter, where each inner list is a group of queries joined by OR.
+ * The query is identified by its whole OQL, so that other queries which only share a gene
+ * or an alteration with it are kept. Groups without queries are dropped.
+ */
+export function removeQueryFromFilterGroups<T>(
+    queryGroups: T[][],
+    oqlToRemove: string,
+    queryToOql: (query: T) => string
+): T[][] {
+    return queryGroups
+        .map(group => group.filter(query => queryToOql(query) !== oqlToRemove))
+        .filter(group => group.length > 0);
+}
+
+/**
  * Default values for all GeneFilterQuery parameters.
  * Used in both construction (geneFilterQueryFromOql) and parsing (ensureBackwardCompatibilityOfFilters).
  * Provides complete defaults for all fields to ensure type safety.

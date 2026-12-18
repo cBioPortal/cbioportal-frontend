@@ -144,6 +144,7 @@ import {
     findInvalidMolecularProfileIds,
     geneFilterQueryFromOql,
     geneFilterQueryToOql,
+    removeQueryFromFilterGroups,
     getAllClinicalDataByStudyViewFilter,
     getBinBounds,
     getCategoricalFilterValues,
@@ -228,9 +229,7 @@ import {
 } from 'pages/studyView/StudyViewUtils';
 import { generateDownloadFilenamePrefixByStudies } from 'shared/lib/FilenameUtils';
 import {
-    convertToGene1Gene2String,
     createStructuralVariantQuery,
-    parseOQLQuery,
     queryContainsStructVarAlteration,
     unparseOQLQueryLine,
 } from 'shared/lib/oql/oqlfilter';
@@ -4254,25 +4253,10 @@ export class StudyViewPageStore
 
     @action.bound
     removeGeneFilter(chartUniqueKey: string, toBeRemoved: string): void {
-        let geneFilters = toJS(this._geneFilterSet.get(chartUniqueKey)) || [];
-        geneFilters = _.reduce(
-            geneFilters,
-            (acc, next) => {
-                const [
-                    hugoGeneSymbol,
-                    alteration,
-                ]: string[] = toBeRemoved.split(':');
-                const newGroup = next.filter(
-                    geneFilterQuery =>
-                        geneFilterQuery.hugoGeneSymbol !== hugoGeneSymbol &&
-                        !_.includes(geneFilterQuery.alterations, alteration)
-                );
-                if (newGroup.length > 0) {
-                    acc.push(newGroup);
-                }
-                return acc;
-            },
-            [] as GeneFilterQuery[][]
+        const geneFilters = removeQueryFromFilterGroups(
+            toJS(this._geneFilterSet.get(chartUniqueKey)) || [],
+            toBeRemoved,
+            geneFilterQueryToOql
         );
         if (geneFilters.length === 0) {
             this._geneFilterSet.delete(chartUniqueKey);
@@ -4283,30 +4267,10 @@ export class StudyViewPageStore
 
     @action.bound
     removeStructVarFilter(chartUniqueKey: string, toBeRemoved: string): void {
-        const oqlQuery = parseOQLQuery(toBeRemoved + ';')[0];
-        const gene1Gene2Str = convertToGene1Gene2String(oqlQuery)[0];
-        const [
-            gene1HugoSymbol,
-            gene2HugoSymbol,
-        ]: string[] = gene1Gene2Str.split('::');
-        let structVarFilters: StructuralVariantFilterQuery[][] =
-            toJS(this._structVarFilterSet.get(chartUniqueKey)) || [];
-        structVarFilters = _.reduce(
-            structVarFilters,
-            (acc, next) => {
-                const newGroup = next.filter(
-                    StructuralVariantFilterQuery =>
-                        StructuralVariantFilterQuery.gene1Query.hugoSymbol !==
-                            gene1HugoSymbol &&
-                        StructuralVariantFilterQuery.gene2Query.hugoSymbol !==
-                            gene2HugoSymbol
-                );
-                if (newGroup.length > 0) {
-                    acc.push(newGroup);
-                }
-                return acc;
-            },
-            [] as StructuralVariantFilterQuery[][]
+        const structVarFilters = removeQueryFromFilterGroups(
+            toJS(this._structVarFilterSet.get(chartUniqueKey)) || [],
+            toBeRemoved,
+            structVarFilterQueryToOql
         );
         if (structVarFilters.length === 0) {
             this._structVarFilterSet.delete(chartUniqueKey);
