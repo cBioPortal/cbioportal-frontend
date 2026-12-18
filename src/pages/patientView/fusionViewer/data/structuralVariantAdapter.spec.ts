@@ -5,6 +5,7 @@ import {
     convertStructuralVariantsToFusionEvents,
     isDrawableSv,
 } from './structuralVariantAdapter';
+import { classifyFrameStatus, FrameStatus } from './frameStatus';
 
 /**
  * Build a minimal StructuralVariant with sensible defaults.
@@ -166,6 +167,62 @@ describe('structuralVariantAdapter', () => {
             const fe = convertStructuralVariantToFusionEvent(sv);
 
             assert.equal(fe.fusion, 'GENE_A::GENE_B');
+        });
+
+        // --- Frame call ---
+
+        it('uses site2EffectOnFrame when it states a frame', () => {
+            const sv = makeSV({
+                site2EffectOnFrame: 'In_frame',
+                eventInfo: 'Protein Fusion: out of frame {GENE_A:GENE_B}',
+            });
+            const fe = convertStructuralVariantToFusionEvent(sv);
+
+            assert.equal(fe.frameCallMethod, 'In_frame');
+            assert.equal(
+                classifyFrameStatus(fe.frameCallMethod).status,
+                FrameStatus.InFrame
+            );
+        });
+
+        it('falls back to an in-frame call in eventInfo when site2EffectOnFrame is NA', () => {
+            const sv = makeSV({
+                site2EffectOnFrame: 'NA',
+                eventInfo: 'Protein Fusion: in frame  {MX1:TMPRSS2}',
+            });
+            const fe = convertStructuralVariantToFusionEvent(sv);
+
+            assert.equal(
+                classifyFrameStatus(fe.frameCallMethod).status,
+                FrameStatus.InFrame
+            );
+        });
+
+        it('falls back to an out-of-frame call in eventInfo when site2EffectOnFrame is empty', () => {
+            const sv = makeSV({
+                site2EffectOnFrame: '',
+                eventInfo: 'Protein fusion: out of frame (ABCC4-TMPRSS2)',
+            });
+            const fe = convertStructuralVariantToFusionEvent(sv);
+
+            assert.equal(
+                classifyFrameStatus(fe.frameCallMethod).status,
+                FrameStatus.OutOfFrame
+            );
+        });
+
+        it('stays unknown when neither field states a frame', () => {
+            const sv = makeSV({
+                site2EffectOnFrame: 'NA',
+                eventInfo: 'Protein Fusion: mid-exon  {ABL1:ATP6V1E1}',
+            });
+            const fe = convertStructuralVariantToFusionEvent(sv);
+
+            assert.equal(fe.frameCallMethod, '');
+            assert.equal(
+                classifyFrameStatus(fe.frameCallMethod).status,
+                FrameStatus.Unknown
+            );
         });
 
         // --- Position string ---

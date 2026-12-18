@@ -31,14 +31,13 @@ import {
 } from './components/ProteinDomainTrack';
 import { ConnectingArcs } from './components/ConnectingArcs';
 import { PromoterSwapTooltip } from './components/ExonTooltip';
-import {
-    classifyFrameStatus,
-    FrameStatus,
-    getFrameStatusDisplay,
-} from './data/frameStatus';
+import { FrameStatus, getFrameStatusDisplay } from './data/frameStatus';
 import { ProductBadgeRow } from './components/ProductBadgeRow';
 import { frameProviderForFusion } from './data/frameProvider';
-import { resolveCallerState } from './data/productBadges';
+import {
+    resolveCallerState,
+    withCanonicalWhenUnannotated,
+} from './data/productBadges';
 
 // ---------------------------------------------------------------------------
 // Layout constants
@@ -108,12 +107,19 @@ export class FusionDiagramSVG extends React.Component<FusionDiagramSVGProps> {
         const active3pId = activeTranscript3p
             ? activeTranscript3p.transcriptId
             : '';
+        const annotatedFusion = withCanonicalWhenUnannotated(
+            fusion,
+            forteTranscript5p,
+            forteTranscript3p
+        );
         const productFrameDisplay = getFrameStatusDisplay(
-            frameProviderForFusion(fusion).getFrame(active5pId, active3pId) ??
-                FrameStatus.Unknown
+            frameProviderForFusion(annotatedFusion).getFrame(
+                active5pId,
+                active3pId
+            ) ?? FrameStatus.Unknown
         );
         const productCallerState = resolveCallerState(
-            fusion,
+            annotatedFusion,
             active5pId,
             active3pId
         );
@@ -533,9 +539,7 @@ export class FusionDiagramSVG extends React.Component<FusionDiagramSVGProps> {
                         x={fusionProductX}
                         y={fusionProductY}
                         width={fusionProductWidth}
-                        frameStatus={classifyFrameStatus(
-                            fusion.frameCallMethod
-                        )}
+                        frameStatus={productFrameDisplay}
                         breakpoint5p={productBp5}
                         breakpoint3p={productBp3}
                     />

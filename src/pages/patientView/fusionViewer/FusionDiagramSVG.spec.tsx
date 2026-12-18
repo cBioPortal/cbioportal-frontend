@@ -367,3 +367,50 @@ describe('FusionDiagramSVG — missing breakpoint coordinate', () => {
         assert.equal(w.find(FusionProduct).length, 1);
     });
 });
+
+describe('FusionDiagramSVG — junction frame', () => {
+    const forte5p = makeTranscript({
+        transcriptId: 'ENST_5P_FORTE',
+        isForteSelected: true,
+        isCanonical: true,
+    });
+    const forte3p = makeTranscript({
+        transcriptId: 'ENST_3P_FORTE',
+        isForteSelected: true,
+        isCanonical: true,
+    });
+
+    function junctionFrame(fusion: FusionEvent, active5p: TranscriptData) {
+        const wrapper = shallow(
+            <FusionDiagramSVG
+                fusion={fusion}
+                forteTranscript5p={forte5p}
+                forteTranscript3p={forte3p}
+                activeTranscript5p={active5p}
+                activeTranscript3p={forte3p}
+                onActivate5p={() => {}}
+                onActivate3p={() => {}}
+            />
+        );
+        return wrapper.find(FusionProduct).prop('frameStatus') as {
+            status: string;
+        };
+    }
+
+    it('shows the frame at the junction on the annotated combo', () => {
+        assert.equal(junctionFrame(makeFusion(), forte5p).status, 'IN_FRAME');
+    });
+
+    it('hides the frame at the junction on an alternate isoform, like the badge', () => {
+        const alt5p = makeTranscript({ transcriptId: 'ENST_5P_ALT' });
+        assert.equal(junctionFrame(makeFusion(), alt5p).status, 'UNKNOWN');
+    });
+
+    it('shows the frame on the canonical isoforms when the SV names no transcripts', () => {
+        const fusion = makeFusion({
+            gene1: { ...makeFusion().gene1, selectedTranscriptId: '' },
+            gene2: { ...makeFusion().gene2!, selectedTranscriptId: '' },
+        });
+        assert.equal(junctionFrame(fusion, forte5p).status, 'IN_FRAME');
+    });
+});
