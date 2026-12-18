@@ -6,6 +6,7 @@ import {
     defaultOncoKbIndicatorFilter,
     getPositionalVariant,
     groupOncoKbIndicatorDataByMutations,
+    mergeAlterations,
     parseOncoKBAbstractReference,
     toOncoKbReferenceGenome,
 } from './OncoKbUtils';
@@ -253,6 +254,32 @@ describe('OncoKbUtils', () => {
                 grouped[719].length,
                 1,
                 'only the pathogenic germline mutation should be picked at position 719'
+            );
+        });
+    });
+
+    describe('mergeAlterations', () => {
+        it('merges alterations at the same position', () => {
+            assert.equal(
+                mergeAlterations(['V600E', 'V600K', 'K601E']),
+                'V600E/K, K601E'
+            );
+        });
+        it('orders positions numerically', () => {
+            assert.equal(
+                mergeAlterations([
+                    'C420R',
+                    'E542K',
+                    'E545A',
+                    'E545K',
+                    'H1047L',
+                    'H1047R',
+                ]),
+                'C420R, E542K, E545A/K, H1047L/R'
+            );
+            assert.equal(
+                mergeAlterations(['G12C', 'G13D', 'Q61H', 'A146T']),
+                'G12C, G13D, Q61H, A146T'
             );
         });
     });
