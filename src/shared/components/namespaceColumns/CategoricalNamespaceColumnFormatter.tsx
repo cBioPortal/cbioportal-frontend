@@ -11,14 +11,14 @@ export default class CategoricalNamespaceColumnFormatter {
         namespaceName: any,
         namespaceColumnName: any
     ): string | null {
-        if (data) {
-            const namespaces = data[0].namespaceColumns;
-            const namespace = _.get(namespaces, namespaceName, undefined);
-            return namespace
-                ? _.get(namespace, namespaceColumnName, null)
-                : null;
+        if (_.isEmpty(data)) {
+            return null;
         }
-        return null;
+        return _.get(
+            data[0].namespaceColumns,
+            [namespaceName, namespaceColumnName],
+            null
+        );
     }
 
     public static sortValue(
@@ -43,7 +43,7 @@ export default class CategoricalNamespaceColumnFormatter {
             namespaceName,
             namespaceColumnName
         );
-        return value ? value.toString() : '';
+        return _.isNil(value) ? '' : value.toString();
     }
 
     public static renderFunction(
