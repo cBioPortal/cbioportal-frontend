@@ -47,7 +47,7 @@ export function getClinicalAttributeColoring(
                 const span = max - min;
                 numericalValueToColor =
                     span === 0
-                        ? () => interpolateReds(0)
+                        ? () => interpolateReds(0.5)
                         : (x: number) => interpolateReds((x - min) / span);
 
                 if (min >= 0) {
@@ -59,7 +59,7 @@ export function getClinicalAttributeColoring(
                     const logSpan = logMax - logMin;
                     logScaleNumericalValueToColor =
                         logSpan === 0
-                            ? () => interpolateReds(0)
+                            ? () => interpolateReds(0.5)
                             : (x: number) =>
                                   interpolateReds(
                                       (safeLog(x) - logMin) / logSpan

@@ -17,7 +17,7 @@ describe('ClinicalDataCacheUtils', () => {
             assert.deepEqual(result.numericalValueRange, [5, 5]);
             assert.strictEqual(
                 result.numericalValueToColor!(5),
-                interpolateReds(0)
+                interpolateReds(0.5)
             );
             assert.notStrictEqual(
                 result.numericalValueToColor!(5),
@@ -25,7 +25,7 @@ describe('ClinicalDataCacheUtils', () => {
             );
             assert.strictEqual(
                 result.logScaleNumericalValueToColor!(5),
-                interpolateReds(0)
+                interpolateReds(0.5)
             );
             assert.notStrictEqual(
                 result.logScaleNumericalValueToColor!(5),
@@ -50,11 +50,11 @@ describe('ClinicalDataCacheUtils', () => {
             );
             assert.strictEqual(
                 result.logScaleNumericalValueToColor!(0),
-                interpolateReds(0)
+                interpolateReds(0.5)
             );
             assert.strictEqual(
                 result.logScaleNumericalValueToColor!(0.005),
-                interpolateReds(0)
+                interpolateReds(0.5)
             );
         });
 
