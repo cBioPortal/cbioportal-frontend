@@ -996,7 +996,9 @@ export const GetHazardRatioCautionInfo: React.FunctionComponent = () => {
             />
             The log-rank test is used to test the null hypothesis that there is
             no difference between the groups in the probability of an event at
-            any time point. Hazard ratios are derived from the log-rank test.
+            any time point. Hazard ratios in the survival chart are derived from
+            the log-rank test. Hazard ratios in the multivariate analysis come
+            from a Cox proportional hazards model.
         </div>
     );
 };
