@@ -1,88 +1,49 @@
 import { PatientSurvival } from 'shared/model/PatientSurvival';
 import _ from 'lodash';
-import { sortedFindIndexWith, sortedFindWith } from 'shared/lib/sortedFindWith';
 import jStat from 'jStat';
 
 import linearAlgebra from 'linear-algebra';
 const { Vector, Matrix } = linearAlgebra();
 
-type SurvivalCurveItem = Pick<PatientSurvival, 'months' | 'status'>;
+type SurvivalCurveItem = Pick<PatientSurvival, 'months' | 'status'> &
+    Partial<Pick<PatientSurvival, 'entryMonths'>>;
+
+// The number of patients at risk at a given time: those who entered before it
+// and have not left yet. Patients without entry time are at risk from the start.
+function makeAtRiskCounter(survivals: SurvivalCurveItem[]) {
+    const entries = _.sortBy(survivals.map(s => s.entryMonths || -Infinity));
+    const exits = _.sortBy(survivals.map(s => s.months));
+    return (months: number) =>
+        _.sortedIndex(entries, months) - _.sortedIndex(exits, months);
+}
+
+// With left truncation, patients who entered when they left were never at risk.
+function removeNeverAtRisk(
+    survivalCurves: SurvivalCurveItem[][]
+): SurvivalCurveItem[][] {
+    return survivalCurves.map(survivals =>
+        survivals.filter(s => !s.entryMonths || s.entryMonths < s.months)
+    );
+}
+
 class SurvivalCurve {
-    private deathEvents: SurvivalCurveItem[];
     private deathsByMonth: { [month: number]: SurvivalCurveItem[] };
+    public getTotalAtRiskAtStartOf: (months: number) => number;
 
-    private censorEvents: SurvivalCurveItem[];
-    private censorsByMonth: { [month: number]: SurvivalCurveItem[] };
-
-    constructor(private events: SurvivalCurveItem[]) {
-        this.deathEvents = _.sortBy(
+    constructor(events: SurvivalCurveItem[]) {
+        this.deathsByMonth = _.groupBy(
             events.filter(s => s.status),
             s => s.months
         );
-        this.deathsByMonth = _.groupBy(this.deathEvents, s => s.months);
-
-        this.censorEvents = _.sortBy(
-            events.filter(s => !s.status),
-            s => s.months
-        );
-        this.censorsByMonth = _.groupBy(this.censorEvents, s => s.months);
+        this.getTotalAtRiskAtStartOf = makeAtRiskCounter(events);
     }
 
-    private getTotalEventsAtStartOf(
-        sortedEvents: SurvivalCurveItem[],
-        months: number
-    ): number {
-        if (sortedEvents.length === 0 || months <= sortedEvents[0].months) {
-            // No events occurred before `months`
-            return 0;
-        }
-
-        // We're looking for the latest death event before `months`.
-        // Then we'll return the one-based index of that event to get
-        //  the total number of deaths `before` months.
-        const foundIndex = sortedFindIndexWith(sortedEvents, (event, index) => {
-            if (event.months < months) {
-                // This event is before `months`, but is it the latest such event?
-                if (
-                    index === sortedEvents.length - 1 ||
-                    sortedEvents[index + 1].months >= months
-                ) {
-                    // There is no later such event
-                    return 0;
-                } else {
-                    // There is a later such event, meaning we are too early in the list
-                    return -1;
-                }
-            } else {
-                // This event is not before `months`, meaning we are too late in the list
-                return 1;
-            }
-        });
-
-        return foundIndex! + 1;
-    }
-    public getTotalDeathsAtStartOf(months: number) {
-        return this.getTotalEventsAtStartOf(this.deathEvents, months);
-    }
-    public getTotalCensorsAtStartOf(months: number) {
-        return this.getTotalEventsAtStartOf(this.censorEvents, months);
-    }
     public getDeathsExactlyAt(months: number) {
         return (this.deathsByMonth[months] || []).length;
     }
-    public getCensorsExactlyAt(months: number) {
-        return (this.censorsByMonth[months] || []).length;
-    }
-    public getTotalAtRiskAtStartOf(months: number) {
-        return (
-            this.events.length -
-            this.getTotalDeathsAtStartOf(months) -
-            this.getTotalCensorsAtStartOf(months)
-        );
-    }
 }
 
-const { map, sortBy, groupBy, reduce, last, filter } = _;
+const { reduce, filter } = _;
 
 type UCSCSurvivalItem = {
     t: number;
@@ -94,42 +55,12 @@ type UCSCSurvivalItem = {
 // source: https://github.com/ucscXena/ucsc-xena-client/blob/master/js/km.js
 function expectedObservedEventNumber(
     si: UCSCSurvivalItem[],
-    eventTimes: number[],
+    getNumberAtRisk: (months: number) => number,
     eventTypes: (0 | 1)[]
 ) {
-    var exits = sortBy(
-            map(eventTimes, function(x, i) {
-                return { tte: x, ev: eventTypes[i] };
-            }),
-            'tte'
-        ), // sort and collate
-        uexits = _.uniq(map(exits, 'tte')), // unique tte
-        gexits = groupBy(exits, function(x) {
-            return x.tte;
-        }), // group by common time of exit
-        data = reduce(
-            uexits,
-            function(a, tte) {
-                // sorted by time stats from the input data as in tte,ev
-                var group = gexits[tte],
-                    l = last(a) || { n: exits.length, e: 0 },
-                    events = filter(group, function(x) {
-                        return x.ev;
-                    });
-
-                a.push({
-                    n: l.n - l.e, // at risk
-                    e: group.length, // number exiting
-                    d: events.length, // number events (death)
-                    t: group[0].tte, // time
-                });
-                return a;
-            },
-            [] as { n: number; e: number; d: number; t: number }[]
-        ),
-        expectedNumber,
+    var expectedNumber,
         observedNumber,
-        dataByTimeTable: { n: number; e: number; d: number; t: number }[] = [];
+        dataByTimeTable: { n: number }[] = [];
 
     si = si.filter(function(item) {
         //only keep the curve where there is an event
@@ -143,23 +74,9 @@ function expectedObservedEventNumber(
     expectedNumber = reduce(
         si,
         function(memo, item) {
-            var pointerInData = _.find(data, function(x) {
-                if (x.t === item.t) {
-                    return true;
-                }
-                if (x.t > item.t) {
-                    return true;
-                }
-                return false;
-            });
-
-            if (pointerInData) {
-                var expected = pointerInData.n * item.rate;
-                dataByTimeTable.push(pointerInData);
-                return memo + expected;
-            } else {
-                return memo;
-            }
+            const n = getNumberAtRisk(item.t);
+            dataByTimeTable.push({ n });
+            return memo + n * item.rate;
         },
         0
     );
@@ -178,7 +95,7 @@ function expectedObservedEventNumber(
 
 function _logRankTest(
     allGroupsRes: UCSCSurvivalItem[],
-    groupsTte: number[][],
+    groupsAtRisk: ((months: number) => number)[],
     groupsEv: (0 | 1)[][]
 ) {
     var KM_stats,
@@ -203,9 +120,12 @@ function _logRankTest(
         Kj, // at risk number from each group
         n; //total observed
 
-    _.each(groupsTte, function(groupTte, i) {
-        var group = { tte: groupTte, ev: groupsEv[i] },
-            r = expectedObservedEventNumber(allGroupsRes, group.tte, group.ev);
+    _.each(groupsAtRisk, function(getNumberAtRisk, i) {
+        var r = expectedObservedEventNumber(
+            allGroupsRes,
+            getNumberAtRisk,
+            groupsEv[i]
+        );
         //	(r.observed-r.expected)*(r.observed-r.expected)/r.expected, r.timeNumber);
         if (r.expected) {
             O_E_table.push({ ...r, groupIndex: i });
@@ -285,16 +205,12 @@ function _logRankTest(
 }
 
 export function logRankTest(...survivalCurves: SurvivalCurveItem[][]) {
-    const allEvents = _.sortBy(_.flatten(survivalCurves), s => s.months);
+    const curves = removeNeverAtRisk(survivalCurves);
+    const allEvents = _.sortBy(_.flatten(curves), s => s.months);
     const curve = new SurvivalCurve(allEvents);
 
-    const sortedCurves = survivalCurves.map(curveData => {
-        return _.sortBy(curveData, d => d.months);
-    });
-    const groupsTte = sortedCurves.map(curveData => {
-        return curveData.map(d => d.months);
-    });
-    const groupsEv = sortedCurves.map(curveData => {
+    const groupsAtRisk = curves.map(makeAtRiskCounter);
+    const groupsEv = curves.map(curveData => {
         return curveData.map(d => +d.status as 0 | 1);
     });
 
@@ -310,7 +226,7 @@ export function logRankTest(...survivalCurves: SurvivalCurveItem[][]) {
             };
         })
         .filter(x => x.d > 0);
-    return _logRankTest(survivalItems, groupsTte, groupsEv).pValue;
+    return _logRankTest(survivalItems, groupsAtRisk, groupsEv).pValue;
 }
 
 // Groups without expected events have no hazard ratio and are left out of the
@@ -319,16 +235,12 @@ export function calculatePairWiseHazardRatio(
     controlGroup: string,
     ...survivalCurves: SurvivalCurveItem[][]
 ) {
-    const allEvents = _.sortBy(_.flatten(survivalCurves), s => s.months);
+    const curves = removeNeverAtRisk(survivalCurves);
+    const allEvents = _.sortBy(_.flatten(curves), s => s.months);
     const curve = new SurvivalCurve(allEvents);
-    const sortedCurves = survivalCurves.map(curveData => {
-        return _.sortBy(curveData, d => d.months);
-    });
 
-    const groupsTte = sortedCurves.map(curveData => {
-        return curveData.map(d => d.months);
-    });
-    const groupsEv = sortedCurves.map(curveData => {
+    const groupsAtRisk = curves.map(makeAtRiskCounter);
+    const groupsEv = curves.map(curveData => {
         return curveData.map(d => +d.status as 0 | 1);
     });
 
@@ -346,7 +258,7 @@ export function calculatePairWiseHazardRatio(
         .filter(x => x.d > 0);
     const expectedObservedEvents = _logRankTest(
         survivalItems,
-        groupsTte,
+        groupsAtRisk,
         groupsEv
     ).O_E_table;
     const expectedObservedRatioGroups = expectedObservedEvents.map(entry => ({

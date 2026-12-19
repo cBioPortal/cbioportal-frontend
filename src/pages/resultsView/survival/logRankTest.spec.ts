@@ -1,5 +1,8 @@
 import { assert } from 'chai';
-import { logRankTest } from 'pages/resultsView/survival/logRankTest';
+import {
+    calculatePairWiseHazardRatio,
+    logRankTest,
+} from 'pages/resultsView/survival/logRankTest';
 import _ from 'lodash';
 
 function getPatientSurvivalCurves(
@@ -1664,5 +1667,105 @@ describe('logRankTest', () => {
             ...getPatientSurvivalCurves(exitTime, status, group)
         )!;
         assert.approximately(pValue, 0, 0.000001, '5 groups');
+    });
+});
+
+describe('left truncated survival data', () => {
+    // [months of entry, months of exit, status]
+    type Survival = [number, number, number];
+
+    // sequenced soon after diagnosis
+    const early: Survival[] = [
+        [1.0, 15.7, 1],
+        [2.4, 19.7, 1],
+        [0.1, 36.3, 1],
+        [0.9, 108.7, 1],
+        [3.3, 12.9, 1],
+        [0.6, 20.1, 0],
+        [2.1, 27.0, 1],
+        [0.3, 28.4, 1],
+        [1.9, 25.4, 0],
+        [2.9, 50.8, 1],
+        [3.2, 11.8, 0],
+        [0.9, 67.3, 1],
+    ];
+    // sequenced up to two years after diagnosis
+    const late: Survival[] = [
+        [14.0, 46.9, 1],
+        [22.3, 38.8, 0],
+        [23.2, 47.0, 1],
+        [20.5, 91.7, 1],
+        [7.1, 29.3, 0],
+        [1.1, 19.1, 1],
+        [0.8, 4.4, 1],
+        [12.5, 20.7, 1],
+        [13.4, 19.4, 0],
+        [5.7, 7.2, 0],
+        [12.5, 15.9, 1],
+        [10.0, 17.3, 1],
+    ];
+    const mixed: Survival[] = [
+        [8.6, 20.0, 1],
+        [8.8, 12.6, 1],
+        [4.9, 24.5, 1],
+        [0.3, 1.2, 1],
+        [4.2, 9.5, 1],
+        [0.4, 16.8, 1],
+        [4.3, 5.0, 0],
+        [4.7, 35.9, 1],
+        [9.1, 43.2, 1],
+        [2.7, 32.9, 0],
+        [2.6, 6.5, 0],
+        [9.0, 32.8, 1],
+    ];
+
+    function getCurve(survivals: Survival[]) {
+        return survivals.map(([entryMonths, months, status]) => ({
+            entryMonths,
+            months,
+            status: status === 1,
+        }));
+    }
+
+    // The expected p-values are those of the score test of a Cox model with
+    // delayed entry, calculated with `PHReg(..., entry=...)` of statsmodels.
+    // Without ties, that is the log-rank test.
+    it('only counts patients as at risk after they entered the study', () => {
+        assert.approximately(
+            logRankTest(getCurve(early), getCurve(late))!,
+            0.320822,
+            0.000001,
+            '2 groups'
+        );
+        assert.approximately(
+            logRankTest(getCurve(early), getCurve(late), getCurve(mixed))!,
+            0.161239,
+            0.000001,
+            '3 groups'
+        );
+    });
+
+    it('uses the same numbers at risk for the hazard ratio', () => {
+        const [, lateGroup] = calculatePairWiseHazardRatio(
+            'early',
+            getCurve(early),
+            getCurve(late)
+        );
+
+        assert.approximately(
+            lateGroup.hazardInformation[0].hazardRatio,
+            1.58296,
+            0.001
+        );
+    });
+
+    it('leaves out patients who entered when they left', () => {
+        const entersAtExit: Survival = [25.0, 25.0, 1];
+
+        assert.approximately(
+            logRankTest(getCurve([...early, entersAtExit]), getCurve(late))!,
+            0.320822,
+            0.000001
+        );
     });
 });
