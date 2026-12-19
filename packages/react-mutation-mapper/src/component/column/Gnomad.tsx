@@ -15,7 +15,7 @@ import {
 export function download(myVariantInfo?: MyVariantInfo): string {
     const value = sortValue(myVariantInfo);
 
-    return value ? value.toString() : '';
+    return value === null ? '' : value.toString();
 }
 
 export function sortValue(myVariantInfo?: MyVariantInfo): number | null {
